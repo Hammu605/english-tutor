@@ -2,7 +2,7 @@ package com.hammu605.englishtutor.data
 
 object ContentRepository {
 
-    val scenarios = listOf(
+    private val baseScenarios = listOf(
         SpeakingScenario(
             id = "daily_talk",
             title = "Daily Small Talk",
@@ -177,7 +177,7 @@ object ContentRepository {
         )
     )
 
-    val courses = listOf(
+    private val baseCourses = listOf(
         CourseTrack(
             id = "basics",
             title = "Spoken Basics",
@@ -396,7 +396,7 @@ object ContentRepository {
         )
     )
 
-    val worksheets = listOf(
+    private val baseWorksheets = listOf(
         WorksheetItem(
             id = "ws1",
             title = "Past Tense Fix",
@@ -539,4 +539,10 @@ object ContentRepository {
             cost = 80
         )
     )
+
+    val scenarios = baseScenarios + OfflineContentPack.extraScenarios
+    val courses = baseCourses + OfflineContentPack.extraCourses
+    val worksheets = baseWorksheets + OfflineContentPack.extraWorksheets
+    val vocabularyBank = OfflineContentPack.vocabularyBank
+    val idiomsBank = OfflineContentPack.idiomsBank
 }

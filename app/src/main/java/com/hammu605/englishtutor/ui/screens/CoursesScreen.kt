@@ -92,7 +92,9 @@ fun CoursesScreen(
             contentColor = PurplePrimary
         ) {
             Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Courses") })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Worksheets") })
+            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Quiz") })
+            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Vocab") })
+            Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Idioms") })
         }
 
         if (selectedTab == 0) {
@@ -138,7 +140,7 @@ fun CoursesScreen(
                     }
                 }
             }
-        } else {
+        } else if (selectedTab == 1) {
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -164,6 +166,62 @@ fun CoursesScreen(
                             }
                             if (done) Icon(Icons.Default.CheckCircle, null, tint = MintAccent)
                             else Text("Solve", color = PurplePrimary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        } else if (selectedTab == 2) {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(ContentRepository.vocabularyBank) { v ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = CardDark),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { speechHelper.speak("${v.word}. ${v.example}", appState.settings) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("${v.word}  •  ${v.category}", style = MaterialTheme.typography.titleMedium, color = PurplePrimary)
+                                Text("${v.meaning} (${v.hindi})", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                                Text("“${v.example}”", style = MaterialTheme.typography.labelMedium, color = MintAccent)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = PurplePrimary)
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(ContentRepository.idiomsBank) { idiom ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = CardDark),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { speechHelper.speak("${idiom.phrase}. ${idiom.example}", appState.settings) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(idiom.phrase, style = MaterialTheme.typography.titleMedium, color = AmberAccent)
+                                Text("${idiom.meaning} (${idiom.hindi})", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                                Text("“${idiom.example}”", style = MaterialTheme.typography.labelMedium, color = MintAccent)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = AmberAccent)
                         }
                     }
                 }

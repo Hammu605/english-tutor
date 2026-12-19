@@ -141,7 +141,7 @@ fun SpeakScreen(
                 grammarQuality = feedback.score
             )
             isThinking = false
-            speechHelper.speak(reply, appState.settings.voiceSpeed)
+            speechHelper.speak(reply, appState.settings)
         }
     }
 
@@ -284,7 +284,7 @@ fun SpeakScreen(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
-                            onClick = { speechHelper.speak(lastTutor, appState.settings.voiceSpeed) },
+                            onClick = { speechHelper.speak(lastTutor, appState.settings) },
                             modifier = Modifier
                                 .size(52.dp)
                                 .background(CardElevated, CircleShape)
@@ -321,7 +321,7 @@ fun SpeakScreen(
                     ChatBubble(
                         message = msg,
                         showHinglish = appState.settings.showHinglishHints,
-                        onSpeak = { speechHelper.speak(msg.text, appState.settings.voiceSpeed) }
+                        onSpeak = { speechHelper.speak(msg.text, appState.settings) }
                     )
                 }
                 if (isThinking) {

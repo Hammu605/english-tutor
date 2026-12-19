@@ -36,29 +36,27 @@ jobs:
         run: gradle assembleDebug --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk English-Tutor-v1.0.0.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk English-Tutor-v1.1.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v1.0.0
-          path: English-Tutor-v1.0.0.apk
+          name: English-Tutor-v1.1.0
+          path: English-Tutor-v1.1.0.apk
 
-      - name: Create GitHub Release v1.0.0
+      - name: Create GitHub Release v1.1.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: "English Tutor v1.0.0"
+          tag_name: v1.1.0
+          name: "English Tutor v1.1.0"
           body: |
-            Automated build of **English Tutor** (`v1.0.0`) — AI Spoken English & Voice Dictation app (Native Android, Kotlin + Jetpack Compose).
+            Automated build of **English Tutor** (`v1.1.0`) — massive offline upgrade + Voice AI & multi-LLM API support!
 
-            ### Features
-            - **AI Voice Chat & Live Call Mode** with animated waveform, Android mic (`SpeechRecognizer`), TTS & instant grammar/Hinglish feedback
-            - **8 Speaking Scenarios** (Daily Talk, Job Interview, Restaurant, Airport, Doctor, Office Standup, Business Call, Shopping)
-            - **Voice Dictation & 4-Mode Tone Rewriter** (Casual, Formal, Semi-Formal, Hindi/Hinglish → English Translate)
-            - **Structured Courses & Interactive Worksheets** + 5-question CEFR Level Test
-            - **Reports, 7-Day Activity Chart, Streaks & Gem Store**
-            - **Offline Smart Tutor** built-in + optional **Google Gemini** or **OpenAI** API key in Settings
-          files: English-Tutor-v1.0.0.apk
+            ### What's New in v1.1.0
+            - **Voice / Audio AI API Keys in Settings:** Support for **Fish Audio**, **ElevenLabs**, **OpenAI TTS**, and **Custom Voice API** (plus optional Voice/Reference ID), with smooth automatic fallback to Android TTS.
+            - **More AI Chat Providers:** Added **Groq**, **OpenRouter**, and **Custom OpenAI-Compatible URL/Model** alongside **Google Gemini** and **OpenAI**.
+            - **Smarter Offline Tutor:** 34+ grammar & Indian-English fix rules, 25+ full Hinglish→English phrase translations, 70+ word Hinglish dictionary, filler-word detection, and topic-aware replies.
+            - **Huge Offline Content Pack:** **18 Speaking Scenarios**, **8 Course Tracks (20 Lessons)**, **36 Interactive Worksheets/Quizzes**, **30 Power Vocabulary Words**, and **20 Idioms** (new **Vocab** & **Idioms** tabs!).
+          files: English-Tutor-v1.1.0.apk
           draft: false
           prerelease: false

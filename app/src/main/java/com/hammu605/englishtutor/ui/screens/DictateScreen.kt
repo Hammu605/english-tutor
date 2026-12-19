@@ -298,7 +298,7 @@ fun DictateScreen(
                                     Text("Copy", color = Color(0xFF0A1F18), fontWeight = FontWeight.Bold)
                                 }
                                 Button(
-                                    onClick = { speechHelper.speak(outputText, appState.settings.voiceSpeed) },
+                                    onClick = { speechHelper.speak(outputText, appState.settings) },
                                     colors = ButtonDefaults.buttonColors(containerColor = CardElevated, contentColor = TextPrimary),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {

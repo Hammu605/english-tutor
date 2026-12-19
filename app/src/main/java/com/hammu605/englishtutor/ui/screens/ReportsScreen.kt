@@ -59,6 +59,7 @@ import androidx.compose.ui.window.Dialog
 import com.hammu605.englishtutor.data.AiProvider
 import com.hammu605.englishtutor.data.AppState
 import com.hammu605.englishtutor.data.ContentRepository
+import com.hammu605.englishtutor.data.VoiceProvider
 import com.hammu605.englishtutor.ui.theme.AmberAccent
 import com.hammu605.englishtutor.ui.theme.BgDark
 import com.hammu605.englishtutor.ui.theme.CardDark
@@ -93,7 +94,7 @@ fun ReportsScreen(
             ) {
                 Column {
                     Text("Reports & Gem Store", style = MaterialTheme.typography.headlineMedium)
-                    Text("AI Mode: ${appState.settings.aiProvider.label}", style = MaterialTheme.typography.bodyMedium)
+                    Text("AI: ${appState.settings.aiProvider.label} • Voice: ${appState.settings.voiceProvider.label}", style = MaterialTheme.typography.bodyMedium)
                 }
                 IconButton(
                     onClick = { showSettings = true },
@@ -286,6 +287,12 @@ private fun SettingsDialog(
 ) {
     var provider by remember { mutableStateOf(appState.settings.aiProvider) }
     var apiKey by remember { mutableStateOf(appState.settings.apiKey) }
+    var customAiUrl by remember { mutableStateOf(appState.settings.customAiUrl) }
+    var customAiModel by remember { mutableStateOf(appState.settings.customAiModel) }
+    var voiceProvider by remember { mutableStateOf(appState.settings.voiceProvider) }
+    var voiceApiKey by remember { mutableStateOf(appState.settings.voiceApiKey) }
+    var voiceId by remember { mutableStateOf(appState.settings.voiceId) }
+    var customVoiceUrl by remember { mutableStateOf(appState.settings.customVoiceUrl) }
     var hinglish by remember { mutableStateOf(appState.settings.showHinglishHints) }
     var speed by remember { mutableFloatStateOf(appState.settings.voiceSpeed) }
 
@@ -296,10 +303,10 @@ private fun SettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
-                    Text("Tutor Settings", style = MaterialTheme.typography.titleLarge)
+                    Text("Tutor & API Settings", style = MaterialTheme.typography.titleLarge)
                 }
                 item {
-                    Text("AI Provider", style = MaterialTheme.typography.labelLarge, color = PurplePrimary)
+                    Text("1. AI Chat Provider (Text & Grammar)", style = MaterialTheme.typography.labelLarge, color = PurplePrimary)
                     AiProvider.entries.forEach { p ->
                         Row(
                             modifier = Modifier
@@ -315,19 +322,99 @@ private fun SettingsDialog(
                 }
                 if (provider != AiProvider.OFFLINE) {
                     item {
-                        OutlinedTextField(
-                            value = apiKey,
-                            onValueChange = { apiKey = it },
-                            label = { Text("${provider.label} API Key") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            "Stored only on your device. Falls back to Offline Smart Tutor if blank or offline.",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = apiKey,
+                                onValueChange = { apiKey = it },
+                                label = { Text("${provider.label} API Key") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (provider == AiProvider.CUSTOM) {
+                                OutlinedTextField(
+                                    value = customAiUrl,
+                                    onValueChange = { customAiUrl = it },
+                                    label = { Text("Custom Chat Endpoint URL") },
+                                    placeholder = { Text("https://api.example.com/v1/chat/completions") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            OutlinedTextField(
+                                value = customAiModel,
+                                onValueChange = { customAiModel = it },
+                                label = { Text("Model (optional)") },
+                                placeholder = { Text("e.g., gemini-1.5-flash / gpt-4o-mini") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+                item {
+                    Spacer(Modifier.height(6.dp))
+                    Text("2. Voice / Audio AI Provider (TTS)", style = MaterialTheme.typography.labelLarge, color = MintAccent)
+                    VoiceProvider.entries.forEach { vp ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { voiceProvider = vp }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = voiceProvider == vp, onClick = { voiceProvider = vp })
+                            Column {
+                                Text(vp.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(vp.hint, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                            }
+                        }
+                    }
+                }
+                if (voiceProvider != VoiceProvider.ANDROID_TTS) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = voiceApiKey,
+                                onValueChange = { voiceApiKey = it },
+                                label = { Text("${voiceProvider.label} API Key") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = voiceId,
+                                onValueChange = { voiceId = it },
+                                label = { Text("Voice / Reference ID (optional)") },
+                                placeholder = {
+                                    Text(
+                                        when (voiceProvider) {
+                                            VoiceProvider.FISH_AUDIO -> "Fish Audio reference_id"
+                                            VoiceProvider.ELEVENLABS -> "ElevenLabs voice_id"
+                                            VoiceProvider.OPENAI_TTS -> "alloy / nova / shimmer / echo"
+                                            else -> "Voice ID"
+                                        }
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (voiceProvider == VoiceProvider.CUSTOM_TTS) {
+                                OutlinedTextField(
+                                    value = customVoiceUrl,
+                                    onValueChange = { customVoiceUrl = it },
+                                    label = { Text("Custom TTS Endpoint URL") },
+                                    placeholder = { Text("https://api.example.com/v1/tts") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Text(
+                                "Stored only on your device. Automatically falls back to Android TTS if blank or offline.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondary
+                            )
+                        }
                     }
                 }
                 item {
@@ -363,6 +450,12 @@ private fun SettingsDialog(
                                     appState.settings.copy(
                                         aiProvider = provider,
                                         apiKey = apiKey,
+                                        customAiUrl = customAiUrl,
+                                        customAiModel = customAiModel,
+                                        voiceProvider = voiceProvider,
+                                        voiceApiKey = voiceApiKey,
+                                        voiceId = voiceId,
+                                        customVoiceUrl = customVoiceUrl,
                                         showHinglishHints = hinglish,
                                         voiceSpeed = speed
                                     )

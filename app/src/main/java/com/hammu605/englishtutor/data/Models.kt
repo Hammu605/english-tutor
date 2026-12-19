@@ -3,7 +3,18 @@ package com.hammu605.englishtutor.data
 enum class AiProvider(val label: String) {
     OFFLINE("Offline Smart Tutor"),
     GEMINI("Google Gemini"),
-    OPENAI("OpenAI")
+    OPENAI("OpenAI"),
+    GROQ("Groq (Fast & Free tier)"),
+    OPENROUTER("OpenRouter"),
+    CUSTOM("Custom OpenAI-Compatible API")
+}
+
+enum class VoiceProvider(val label: String, val hint: String) {
+    ANDROID_TTS("Android Built-in TTS (Free)", "Offline voice included on phone"),
+    FISH_AUDIO("Fish Audio", "https://fish.audio/ — paste API Key & optional Voice ID"),
+    ELEVENLABS("ElevenLabs", "Ultra-natural AI voice — paste API Key & Voice ID"),
+    OPENAI_TTS("OpenAI TTS", "tts-1 voice (alloy, nova, shimmer, echo, onyx, fable)"),
+    CUSTOM_TTS("Custom Voice API", "Any POST endpoint returning MP3 audio")
 }
 
 enum class ToneMode(val label: String, val subtitle: String) {
@@ -94,6 +105,21 @@ data class WorksheetItem(
     val gemReward: Int = 10
 )
 
+data class VocabWord(
+    val word: String,
+    val meaning: String,
+    val hindi: String,
+    val example: String,
+    val category: String
+)
+
+data class IdiomItem(
+    val phrase: String,
+    val meaning: String,
+    val hindi: String,
+    val example: String
+)
+
 data class GemStoreItem(
     val id: String,
     val title: String,
@@ -105,6 +131,12 @@ data class GemStoreItem(
 data class AppSettings(
     val aiProvider: AiProvider = AiProvider.OFFLINE,
     val apiKey: String = "",
+    val customAiUrl: String = "",
+    val customAiModel: String = "",
+    val voiceProvider: VoiceProvider = VoiceProvider.ANDROID_TTS,
+    val voiceApiKey: String = "",
+    val voiceId: String = "",
+    val customVoiceUrl: String = "",
     val showHinglishHints: Boolean = true,
     val voiceSpeed: Float = 1.0f,
     val userLevel: String = "Not tested"

@@ -15,53 +15,87 @@ object SmartTutorEngine {
     private val commonFixes = listOf(
         Regex("\\bi didn't went\\b", RegexOption.IGNORE_CASE) to Triple("I didn't go", "Use base verb after 'didn't'.", "'didn't' ke baad hamesha verb ki 1st form aati hai."),
         Regex("\\bi didn't understood\\b", RegexOption.IGNORE_CASE) to Triple("I didn't understand", "Use base verb after 'didn't'.", "'didn't understood' galat hai, 'didn't understand' bolo."),
+        Regex("\\bi didn't saw\\b", RegexOption.IGNORE_CASE) to Triple("I didn't see", "Use base verb 'see' after 'didn't'.", "'didn't' ke baad 'see' use karo."),
+        Regex("\\bi didn't knew\\b", RegexOption.IGNORE_CASE) to Triple("I didn't know", "Use base verb 'know' after 'didn't'.", "'didn't' ke baad 'know' lagta hai."),
+        Regex("\\bi didn't ate\\b", RegexOption.IGNORE_CASE) to Triple("I didn't eat", "Use base verb 'eat' after 'didn't'.", "'didn't' ke baad 'eat' bolo."),
+        Regex("\\bdid you went\\b", RegexOption.IGNORE_CASE) to Triple("did you go", "Use base verb after 'did'.", "'did' ke baad 1st form ('go') aati hai."),
         Regex("\\brevert back\\b", RegexOption.IGNORE_CASE) to Triple("reply", "'Revert' already means reply—avoid 'back'.", "'revert back' ki jagah seedha 'reply' use karo."),
         Regex("\\breturn back\\b", RegexOption.IGNORE_CASE) to Triple("return", "'Return' already means go back.", "'return back' redundant hai."),
+        Regex("\\brepeat again\\b", RegexOption.IGNORE_CASE) to Triple("repeat", "'Repeat' already means say again.", "Sirf 'repeat' bolna kaafi hai."),
         Regex("\\bcousin brother\\b", RegexOption.IGNORE_CASE) to Triple("cousin", "In global English, just say 'cousin'.", "Sirf 'cousin' bolna natural hota hai."),
         Regex("\\bcousin sister\\b", RegexOption.IGNORE_CASE) to Triple("cousin", "In global English, just say 'cousin'.", "Sirf 'cousin' bolna natural hota hai."),
+        Regex("\\breal brother\\b", RegexOption.IGNORE_CASE) to Triple("brother", "Just say 'brother' (or 'biological brother').", "Sirf 'brother' bolna natural hota hai."),
         Regex("\\bmore better\\b", RegexOption.IGNORE_CASE) to Triple("better", "'Better' is already comparative.", "Double comparative avoid karo—sirf 'better'."),
+        Regex("\\bmost best\\b", RegexOption.IGNORE_CASE) to Triple("best", "'Best' is already superlative.", "Sirf 'best' bolo."),
         Regex("\\bmyself ([a-zA-Z]+)\\b", RegexOption.IGNORE_CASE) to Triple("I am $1", "Introduce yourself with 'I am...' or 'My name is...'.", "'Myself Rohan' ki jagah 'I am Rohan' bolo."),
         Regex("\\bgood in ([a-zA-Z]+)", RegexOption.IGNORE_CASE) to Triple("good at $1", "Use 'good at' for skills and activities.", "Skills ke liye 'good in' nahi 'good at' lagta hai."),
         Regex("\\bi am agree\\b", RegexOption.IGNORE_CASE) to Triple("I agree", "'Agree' is a verb—no 'am' needed.", "'I am agree' galat hai, seedha 'I agree' bolo."),
-        Regex("\\bdiscuss about\\b", RegexOption.IGNORE_CASE) to Triple("discuss", "'Discuss' doesn't need 'about'.", "'discuss about' ki jagah sirf 'discuss' use karo.")
+        Regex("\\bi am belong\\b", RegexOption.IGNORE_CASE) to Triple("I belong", "Use simple present 'I belong' (no 'am').", "'I am belong' ki jagah 'I belong' bolo."),
+        Regex("\\bi am having ([a-zA-Z]+)\\b", RegexOption.IGNORE_CASE) to Triple("I have $1", "For possession/family, use 'I have'.", "Possession ke liye 'I have' use hota hai."),
+        Regex("\\bdiscuss about\\b", RegexOption.IGNORE_CASE) to Triple("discuss", "'Discuss' doesn't need 'about'.", "'discuss about' ki jagah sirf 'discuss' use karo."),
+        Regex("\\border for\\b", RegexOption.IGNORE_CASE) to Triple("order", "'Order' doesn't need 'for'.", "Seedha 'order food' bolo, 'for' mat lagao."),
+        Regex("\\bmarried with\\b", RegexOption.IGNORE_CASE) to Triple("married to", "Use 'married to', not 'married with'.", "Hamesha 'married to' use karo."),
+        Regex("\\bcope up with\\b", RegexOption.IGNORE_CASE) to Triple("cope with", "Say 'cope with' (no 'up').", "'cope up with' galat hai, 'cope with' bolo."),
+        Regex("\\bdo the needful\\b", RegexOption.IGNORE_CASE) to Triple("please take care of this", "Replace outdated phrase with clear modern English.", "Modern English me 'please take care of this' bolo."),
+        Regex("\\bprepone\\b", RegexOption.IGNORE_CASE) to Triple("move earlier", "Globally, say 'move earlier' or 'bring forward'.", "Global English me 'move earlier' zyada clear hai."),
+        Regex("\\bpass out from\\b", RegexOption.IGNORE_CASE) to Triple("graduated from", "'Pass out' means faint in global English—use 'graduated'.", "College khatam karne ko 'graduated from' kehte hain."),
+        Regex("\\bopen the light\\b", RegexOption.IGNORE_CASE) to Triple("turn on the light", "Use 'turn on/off' for lights and devices.", "Lights/fan ke liye 'turn on' ya 'switch on' bolo."),
+        Regex("\\bclose the light\\b", RegexOption.IGNORE_CASE) to Triple("turn off the light", "Use 'turn off' for lights and devices.", "Lights band karne ke liye 'turn off' bolo."),
+        Regex("\\byesterday I go\\b", RegexOption.IGNORE_CASE) to Triple("Yesterday I went", "Use past tense 'went' with 'yesterday'.", "'Yesterday' ke saath past tense 'went' lagta hai."),
+        Regex("\\bshe go to\\b", RegexOption.IGNORE_CASE) to Triple("she goes to", "Add -s/-es for he/she/it in present tense.", "'he/she/it' ke saath verb me 's/es' lagta hai."),
+        Regex("\\bhe don't\\b", RegexOption.IGNORE_CASE) to Triple("he doesn't", "Use 'doesn't' with he/she/it.", "'he/she/it' ke saath 'doesn't' aata hai."),
+        Regex("\\bshe don't\\b", RegexOption.IGNORE_CASE) to Triple("she doesn't", "Use 'doesn't' with he/she/it.", "'he/she/it' ke saath 'doesn't' aata hai."),
+        Regex("\\bpeople is\\b", RegexOption.IGNORE_CASE) to Triple("people are", "'People' is plural—use 'are'.", "'People' plural hota hai, isliye 'are' lagta hai."),
+        Regex("\\binformations\\b", RegexOption.IGNORE_CASE) to Triple("information", "'Information' is uncountable (never plural).", "'Information' me kabhi 's' nahi lagta.")
+    )
+
+    private val fullPhraseTranslations = listOf(
+        "mujhe english seekhni hai" to "I want to learn English.",
+        "mujhe english sikhni hai" to "I want to learn English.",
+        "mujhe kal office se chutti chahiye" to "I need a day off from the office tomorrow.",
+        "aaj mera din bahut accha tha" to "My day went really well today.",
+        "aaj mera din accha tha" to "I had a good day today.",
+        "aaj mera din" to "My day went really well today.",
+        "kya haal hai" to "How are you doing?",
+        "kaise ho" to "How are you doing?",
+        "main theek hoon" to "I'm doing well, thank you!",
+        "kal milte hain" to "See you tomorrow!",
+        "mujhe samajh nahi aaya" to "I didn't understand that. Could you please explain again?",
+        "kya aap meri madad kar sakte ho" to "Could you please help me?",
+        "thoda dheere bolo" to "Could you please speak a little slower?",
+        "aap kahan se ho" to "Where are you from?",
+        "aap kya karte ho" to "What do you do for work?",
+        "mera naam" to "My name is",
+        "bahut shukriya" to "Thank you so much!",
+        "mujhe bhook lagi hai" to "I'm feeling hungry.",
+        "mujhe thoda waqt chahiye" to "I need a little time.",
+        "koi baat nahi" to "No problem at all!",
+        "chinta mat karo" to "Don't worry about it.",
+        "maaf kijiye" to "I'm sorry / Excuse me.",
+        "yeh kitne ka hai" to "How much does this cost?",
+        "aaj mausam accha hai" to "The weather is really nice today.",
+        "main abhi busy hoon" to "I'm a bit busy right now. Can I call you back?"
     )
 
     private val hinglishDictionary = listOf(
-        "mujhe" to "I",
-        "mera" to "my",
-        "meri" to "my",
-        "main" to "I",
-        "aaj" to "today",
-        "kal" to "tomorrow",
-        "bahut" to "very",
-        "accha" to "good",
-        "achha" to "good",
-        "theek" to "okay",
-        "thik" to "okay",
-        "nahi" to "not",
-        "nahin" to "not",
-        "chahiye" to "need",
-        "kya" to "what",
-        "kaise" to "how",
-        "kab" to "when",
-        "kahan" to "where",
-        "kyun" to "why",
-        "hai" to "is",
-        "hoon" to "am",
-        "hun" to "am",
-        "karna" to "to do",
-        "karo" to "do",
-        "bolo" to "speak",
-        "batao" to "tell me",
-        "shukriya" to "thank you",
-        "dhanyawad" to "thank you",
-        "dost" to "friend",
-        "kaam" to "work",
-        "samay" to "time",
-        "paani" to "water",
-        "khana" to "food",
-        "madad" to "help",
-        "samajh" to "understand"
+        "mujhe" to "I", "mera" to "my", "meri" to "my", "mere" to "my",
+        "main" to "I", "hum" to "we", "aap" to "you", "tum" to "you",
+        "aaj" to "today", "kal" to "tomorrow", "abhi" to "right now", "parso" to "day after tomorrow",
+        "subah" to "morning", "dopahar" to "afternoon", "shaam" to "evening", "raat" to "night",
+        "bahut" to "very", "zyada" to "more", "kam" to "less", "thoda" to "a little",
+        "accha" to "good", "achha" to "good", "bura" to "bad", "theek" to "okay", "thik" to "okay",
+        "nahi" to "not", "nahin" to "not", "haan" to "yes", "bilkul" to "definitely",
+        "chahiye" to "need", "chahta" to "want", "chahti" to "want",
+        "kya" to "what", "kaise" to "how", "kab" to "when", "kahan" to "where", "kyun" to "why", "kaun" to "who",
+        "hai" to "is", "hoon" to "am", "hun" to "am", "tha" to "was", "thi" to "was", "hain" to "are",
+        "karna" to "to do", "karo" to "do", "kar" to "do", "raha" to "doing",
+        "bolo" to "speak", "bolna" to "to speak", "sunna" to "to listen", "batao" to "tell me",
+        "shukriya" to "thank you", "dhanyawad" to "thank you", "kripya" to "please",
+        "dost" to "friend", "ghar" to "home", "kaam" to "work", "samay" to "time", "waqt" to "time",
+        "paani" to "water", "khana" to "food", "chai" to "tea", "madad" to "help",
+        "samajh" to "understand", "seekhna" to "to learn", "padhna" to "to study",
+        "paisa" to "money", "paise" to "money", "kitab" to "book", "safar" to "journey",
+        "dawai" to "medicine", "bukhar" to "fever", "dard" to "pain", "chutti" to "leave"
     )
 
     fun analyzeOffline(text: String, showHinglish: Boolean): GrammarFeedback {
@@ -75,7 +109,7 @@ object SmartTutorEngine {
                 corrected = regex.replace(corrected, fix.first)
                 tips.add(fix.second)
                 if (showHinglish) hints.add(fix.third)
-                score -= 12
+                score -= 10
             }
         }
 
@@ -87,13 +121,26 @@ object SmartTutorEngine {
         if (corrected.isNotEmpty() && !corrected.last().toString().matches(Regex("[.?!]"))) {
             corrected += "."
         }
+
+        val lower = text.lowercase()
         val words = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val fillerCount = words.count { it.lowercase().trim(',', '.') in listOf("um", "uh", "like", "actually", "basically") }
+        if (fillerCount >= 2) {
+            tips.add("Try replacing filler words (um/uh/actually) with a short pause.")
+            if (showHinglish) hints.add("Filler words ki jagah 1 second ruk kar bolo—confident lagega!")
+            score -= 6
+        }
+
         if (words.size in 1..2 && tips.isEmpty()) {
-            tips.add("Try expanding your reply into a full sentence to boost fluency!")
+            tips.add("Try expanding into a full sentence to boost fluency!")
             if (showHinglish) hints.add("Thoda lamba full sentence bolne ki koshish karo.")
             score = 84
+        } else if (lower.contains("very ")) {
+            tips.add("Tip: Swap 'very + word' for a stronger word (e.g., very tired → exhausted).")
+            if (showHinglish) hints.add("'very' ki jagah strong word use karo—fluent sound karta hai.")
+            score = minOf(score, 91)
         } else if (tips.isEmpty()) {
-            tips.add("Great clarity and natural phrasing! Keep practicing.")
+            tips.add("Great clarity and natural phrasing! Keep the flow going.")
             if (showHinglish) hints.add("Bahut badhiya sentence! Flow natural lag raha hai.")
         }
 
@@ -101,7 +148,7 @@ object SmartTutorEngine {
             correctedText = corrected,
             tip = tips.joinToString(" "),
             hinglishHint = hints.joinToString(" "),
-            score = score.coerceIn(55, 100)
+            score = score.coerceIn(50, 100)
         )
     }
 
@@ -118,17 +165,51 @@ object SmartTutorEngine {
             if (cloud != null) return cloud
         }
 
-        val reply = when {
-            userText.lowercase().contains("hello") || userText.lowercase().contains("hi ") || userText.lowercase() == "hi" ->
-                "Hi there! Great to hear from you. ${scenario.tutorTurns.first()}"
-            userText.lowercase().contains("thank") ->
-                "You're very welcome! ${scenario.tutorTurns.getOrElse(turnIndex % scenario.tutorTurns.size) { "What would you like to talk about next?" }}"
-            else ->
-                scenario.tutorTurns.getOrElse(turnIndex % scenario.tutorTurns.size) {
-                    "That's a great answer! Could you tell me a little more about that?"
-                }
+        val smartOfflineReply = buildSmartOfflineReply(userText, scenario, turnIndex)
+        return smartOfflineReply to offlineFeedback
+    }
+
+    private fun buildSmartOfflineReply(
+        userText: String,
+        scenario: SpeakingScenario,
+        turnIndex: Int
+    ): String {
+        val lower = userText.lowercase().trim()
+        val scenarioTurn = scenario.tutorTurns.getOrElse(turnIndex % scenario.tutorTurns.size) {
+            "That's a thoughtful point! Could you tell me a little more?"
         }
-        return reply to offlineFeedback
+
+        return when {
+            lower.contains("?") && (lower.contains("how are you") || lower.contains("how's it going")) ->
+                "I'm doing great, thanks for asking! $scenarioTurn"
+            lower.contains("?") && (lower.contains("what do you") || lower.contains("can you") || lower.contains("could you")) ->
+                "Of course! That's a great polite question. Let's keep going—$scenarioTurn"
+            lower.contains("tired") || lower.contains("exhausted") || lower.contains("stressed") || lower.contains("busy") ->
+                "It sounds like you've had a long day! Make sure to get some rest. How do you usually unwind after work?"
+            lower.contains("happy") || lower.contains("excited") || lower.contains("great") || lower.contains("awesome") ->
+                "I love that positive energy! What made you feel that way today?"
+            lower.contains("sorry") || lower.contains("apologize") ->
+                "No worries at all! Mistakes are part of learning. Let's try the next part: $scenarioTurn"
+            lower.contains("thank") ->
+                "You're very welcome! Keep up this polite tone. $scenarioTurn"
+            lower.contains("salary") || lower.contains("job") || lower.contains("interview") || lower.contains("work") || lower.contains("office") ->
+                "Nice work using career vocabulary! In an interview, giving a quick example really shines. $scenarioTurn"
+            lower.contains("food") || lower.contains("coffee") || lower.contains("water") || lower.contains("menu") || lower.contains("order") ->
+                "Sounds delicious! Using 'Could I have...' makes requests sound super natural. $scenarioTurn"
+            lower.contains("flight") || lower.contains("passport") || lower.contains("hotel") || lower.contains("bag") || lower.contains("travel") ->
+                "Great travel phrase! Clear short sentences work best at airports and hotels. $scenarioTurn"
+            lower.contains("movie") || lower.contains("music") || lower.contains("game") || lower.contains("cricket") || lower.contains("hobby") ->
+                "Oh nice, I'd love to hear more about that! What do you enjoy most about it?"
+            lower.contains("fever") || lower.contains("headache") || lower.contains("pain") || lower.contains("sick") || lower.contains("doctor") ->
+                "Oh, take care of yourself! Explaining symptoms clearly is really helpful. Have you been feeling this since yesterday?"
+            lower.contains("hello") || lower == "hi" || lower.startsWith("hi ") || lower.startsWith("hey") ->
+                "Hi there! Great to hear from you. $scenarioTurn"
+            lower.contains("bye") || lower.contains("see you") ->
+                "It was awesome practicing with you today! Keep your streak going—see you next time!"
+            lower.contains("understand") || lower.contains("repeat") || lower.contains("slower") ->
+                "Sure! Let me say it more simply: $scenarioTurn"
+            else -> scenarioTurn
+        }
     }
 
     suspend fun rewriteTone(
@@ -159,9 +240,11 @@ object SmartTutorEngine {
             ToneMode.CASUAL -> {
                 cleaned
                     .replace(Regex("(?i)could you please"), "can you")
+                    .replace(Regex("(?i)would you mind"), "could you")
                     .replace(Regex("(?i)i would like to"), "I'd love to")
                     .replace(Regex("(?i)therefore"), "so")
                     .replace(Regex("(?i)assist"), "help")
+                    .replace(Regex("(?i)however"), "but")
                     .let { "Hey! $it :)" }
             }
             ToneMode.FORMAL -> {
@@ -172,7 +255,8 @@ object SmartTutorEngine {
                     .replace(Regex("(?i)i want"), "I would like")
                     .replace(Regex("(?i)asap"), "at your earliest convenience")
                     .replace(Regex("(?i)pls"), "please")
-                    .replace(Regex("(?i)thanks"), "Thank you")
+                    .replace(Regex("(?i)thx|thanks"), "Thank you")
+                    .replace(Regex("(?i)sorry"), "I apologize")
                     .replaceFirstChar { it.uppercaseChar() }
                     .let { "Hello, $it. Thank you for your time and assistance." }
             }
@@ -181,33 +265,21 @@ object SmartTutorEngine {
                     .replace(Regex("(?i)asap"), "soon")
                     .replace(Regex("(?i)pls"), "please")
                     .replace(Regex("(?i)can you"), "Could you")
+                    .replace(Regex("(?i)thx"), "thanks")
                     .replaceFirstChar { it.uppercaseChar() }
                     .let { "Hi, $it. Thanks!" }
             }
             ToneMode.TRANSLATE -> {
                 val lower = text.lowercase()
-                when {
-                    lower.contains("mujhe english seekhni hai") || lower.contains("mujhe english sikhni hai") ->
-                        "I want to learn English."
-                    lower.contains("aaj mera din") ->
-                        "My day went really well today."
-                    lower.contains("kya haal hai") || lower.contains("kaise ho") ->
-                        "How are you doing?"
-                    lower.contains("kal milte hain") ->
-                        "See you tomorrow!"
-                    lower.contains("mujhe samajh nahi aaya") ->
-                        "I didn't understand that. Could you please explain again?"
-                    lower.contains("kya aap meri madad kar sakte ho") ->
-                        "Could you please help me?"
-                    else -> {
-                        var translated = text
-                        for ((hi, en) in hinglishDictionary) {
-                            translated = Regex("\\b$hi\\b", RegexOption.IGNORE_CASE).replace(translated, en)
-                        }
-                        translated.replaceFirstChar { it.uppercaseChar() } +
-                            if (translated.lastOrNull() in listOf('.', '?', '!')) "" else "."
-                    }
+                for ((phrase, translation) in fullPhraseTranslations) {
+                    if (lower.contains(phrase)) return translation
                 }
+                var translated = text
+                for ((hi, en) in hinglishDictionary) {
+                    translated = Regex("\\b$hi\\b", RegexOption.IGNORE_CASE).replace(translated, en)
+                }
+                translated.replaceFirstChar { it.uppercaseChar() } +
+                    if (translated.lastOrNull() in listOf('.', '?', '!')) "" else "."
             }
         }
     }
@@ -243,7 +315,8 @@ object SmartTutorEngine {
             try {
                 when (settings.aiProvider) {
                     AiProvider.GEMINI -> {
-                        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${settings.apiKey.trim()}")
+                        val model = settings.customAiModel.trim().ifBlank { "gemini-1.5-flash" }
+                        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${settings.apiKey.trim()}")
                         val conn = (url.openConnection() as HttpURLConnection).apply {
                             requestMethod = "POST"
                             connectTimeout = 10000
@@ -263,8 +336,7 @@ object SmartTutorEngine {
                         OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
                         if (conn.responseCode in 200..299) {
                             val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
-                            val json = JSONObject(resp)
-                            json.getJSONArray("candidates")
+                            JSONObject(resp).getJSONArray("candidates")
                                 .getJSONObject(0)
                                 .getJSONObject("content")
                                 .getJSONArray("parts")
@@ -272,9 +344,22 @@ object SmartTutorEngine {
                                 .getString("text")
                         } else null
                     }
-                    AiProvider.OPENAI -> {
-                        val url = URL("https://api.openai.com/v1/chat/completions")
-                        val conn = (url.openConnection() as HttpURLConnection).apply {
+                    AiProvider.OPENAI, AiProvider.GROQ, AiProvider.OPENROUTER, AiProvider.CUSTOM -> {
+                        val endpoint = when (settings.aiProvider) {
+                            AiProvider.OPENAI -> "https://api.openai.com/v1/chat/completions"
+                            AiProvider.GROQ -> "https://api.groq.com/openai/v1/chat/completions"
+                            AiProvider.OPENROUTER -> "https://openrouter.ai/api/v1/chat/completions"
+                            else -> settings.customAiUrl.trim()
+                        }
+                        if (endpoint.isBlank()) return@withContext null
+                        val model = settings.customAiModel.trim().ifBlank {
+                            when (settings.aiProvider) {
+                                AiProvider.GROQ -> "llama-3.1-8b-instant"
+                                AiProvider.OPENROUTER -> "openai/gpt-4o-mini"
+                                else -> "gpt-4o-mini"
+                            }
+                        }
+                        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                             requestMethod = "POST"
                             connectTimeout = 10000
                             readTimeout = 15000
@@ -283,18 +368,15 @@ object SmartTutorEngine {
                             setRequestProperty("Authorization", "Bearer ${settings.apiKey.trim()}")
                         }
                         val body = JSONObject()
-                            .put("model", "gpt-4o-mini")
+                            .put("model", model)
                             .put(
                                 "messages",
-                                JSONArray().put(
-                                    JSONObject().put("role", "user").put("content", prompt)
-                                )
+                                JSONArray().put(JSONObject().put("role", "user").put("content", prompt))
                             )
                         OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
                         if (conn.responseCode in 200..299) {
                             val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
-                            val json = JSONObject(resp)
-                            json.getJSONArray("choices")
+                            JSONObject(resp).getJSONArray("choices")
                                 .getJSONObject(0)
                                 .getJSONObject("message")
                                 .getString("content")

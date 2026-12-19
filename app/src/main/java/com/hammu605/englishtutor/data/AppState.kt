@@ -53,9 +53,21 @@ class AppState(context: Context) {
         } catch (_: Exception) {
             AiProvider.OFFLINE
         }
+        val voiceProviderName = prefs.getString("voice_provider", VoiceProvider.ANDROID_TTS.name) ?: VoiceProvider.ANDROID_TTS.name
+        val voiceProvider = try {
+            VoiceProvider.valueOf(voiceProviderName)
+        } catch (_: Exception) {
+            VoiceProvider.ANDROID_TTS
+        }
         return AppSettings(
             aiProvider = provider,
             apiKey = prefs.getString("api_key", "") ?: "",
+            customAiUrl = prefs.getString("custom_ai_url", "") ?: "",
+            customAiModel = prefs.getString("custom_ai_model", "") ?: "",
+            voiceProvider = voiceProvider,
+            voiceApiKey = prefs.getString("voice_api_key", "") ?: "",
+            voiceId = prefs.getString("voice_id", "") ?: "",
+            customVoiceUrl = prefs.getString("custom_voice_url", "") ?: "",
             showHinglishHints = prefs.getBoolean("show_hinglish", true),
             voiceSpeed = prefs.getFloat("voice_speed", 1.0f),
             userLevel = prefs.getString("user_level", "Not tested") ?: "Not tested"
@@ -67,6 +79,12 @@ class AppState(context: Context) {
         prefs.edit()
             .putString("ai_provider", newSettings.aiProvider.name)
             .putString("api_key", newSettings.apiKey)
+            .putString("custom_ai_url", newSettings.customAiUrl)
+            .putString("custom_ai_model", newSettings.customAiModel)
+            .putString("voice_provider", newSettings.voiceProvider.name)
+            .putString("voice_api_key", newSettings.voiceApiKey)
+            .putString("voice_id", newSettings.voiceId)
+            .putString("custom_voice_url", newSettings.customVoiceUrl)
             .putBoolean("show_hinglish", newSettings.showHinglishHints)
             .putFloat("voice_speed", newSettings.voiceSpeed)
             .putString("user_level", newSettings.userLevel)
