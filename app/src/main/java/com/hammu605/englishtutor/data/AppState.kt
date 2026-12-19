@@ -1,0 +1,176 @@
+package com.hammu605.englishtutor.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+class AppState(context: Context) {
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("english_tutor_prefs", Context.MODE_PRIVATE)
+
+    var streakDays by mutableIntStateOf(prefs.getInt("streak_days", 1))
+        private set
+    var gems by mutableIntStateOf(prefs.getInt("gems", 60))
+        private set
+    var xp by mutableIntStateOf(prefs.getInt("xp", 120))
+        private set
+    var minutesToday by mutableIntStateOf(prefs.getInt("minutes_today", 4))
+        private set
+    var wordsSpoken by mutableIntStateOf(prefs.getInt("words_spoken", 85))
+        private set
+    var fluencyScore by mutableIntStateOf(prefs.getInt("fluency_score", 74))
+        private set
+    var grammarScore by mutableIntStateOf(prefs.getInt("grammar_score", 78))
+        private set
+    var vocabScore by mutableIntStateOf(prefs.getInt("vocab_score", 70))
+        private set
+    var pronunciationScore by mutableIntStateOf(prefs.getInt("pron_score", 76))
+        private set
+
+    var settings by mutableStateOf(loadSettings())
+        private set
+
+    val completedLessons = mutableStateListOf<String>().apply {
+        addAll(prefs.getStringSet("completed_lessons", emptySet()).orEmpty())
+    }
+    val completedWorksheets = mutableStateListOf<String>().apply {
+        addAll(prefs.getStringSet("completed_worksheets", emptySet()).orEmpty())
+    }
+    val unlockedItems = mutableStateListOf<String>().apply {
+        addAll(prefs.getStringSet("unlocked_items", emptySet()).orEmpty())
+    }
+    val dictationHistory = mutableStateListOf<DictationItem>()
+    val weeklyMinutes = mutableStateListOf(12, 18, 8, 22, 15, 25, prefs.getInt("minutes_today", 4))
+
+    private fun loadSettings(): AppSettings {
+        val providerName = prefs.getString("ai_provider", AiProvider.OFFLINE.name) ?: AiProvider.OFFLINE.name
+        val provider = try {
+            AiProvider.valueOf(providerName)
+        } catch (_: Exception) {
+            AiProvider.OFFLINE
+        }
+        return AppSettings(
+            aiProvider = provider,
+            apiKey = prefs.getString("api_key", "") ?: "",
+            showHinglishHints = prefs.getBoolean("show_hinglish", true),
+            voiceSpeed = prefs.getFloat("voice_speed", 1.0f),
+            userLevel = prefs.getString("user_level", "Not tested") ?: "Not tested"
+        )
+    }
+
+    fun updateSettings(newSettings: AppSettings) {
+        settings = newSettings
+        prefs.edit()
+            .putString("ai_provider", newSettings.aiProvider.name)
+            .putString("api_key", newSettings.apiKey)
+            .putBoolean("show_hinglish", newSettings.showHinglishHints)
+            .putFloat("voice_speed", newSettings.voiceSpeed)
+            .putString("user_level", newSettings.userLevel)
+            .apply()
+    }
+
+    fun recordSpeakingTurn(wordCount: Int, grammarQuality: Int) {
+        wordsSpoken += wordCount
+        minutesToday += 1
+        weeklyMinutes[6] = minutesToday
+        xp += 10
+        gems += 2
+        grammarScore = ((grammarScore * 4 + grammarQuality) / 5).coerceIn(40, 100)
+        fluencyScore = (fluencyScore + if (wordCount >= 5) 1 else 0).coerceIn(40, 100)
+        pronunciationScore = (pronunciationScore + 1).coerceIn(40, 100)
+        saveStats()
+    }
+
+    fun completeLesson(lesson: Lesson) {
+        if (!completedLessons.contains(lesson.id)) {
+            completedLessons.add(lesson.id)
+            xp += lesson.xpReward
+            gems += 15
+            minutesToday += lesson.durationMin
+            weeklyMinutes[6] = minutesToday
+            vocabScore = (vocabScore + 2).coerceIn(40, 100)
+            prefs.edit().putStringSet("completed_lessons", completedLessons.toSet()).apply()
+            saveStats()
+        }
+    }
+
+    fun completeWorksheet(item: WorksheetItem, isCorrect: Boolean) {
+        if (!completedWorksheets.contains(item.id) && isCorrect) {
+            completedWorksheets.add(item.id)
+            xp += item.xpReward
+            gems += item.gemReward
+            grammarScore = (grammarScore + 2).coerceIn(40, 100)
+            prefs.edit().putStringSet("completed_worksheets", completedWorksheets.toSet()).apply()
+            saveStats()
+        }
+    }
+
+    fun addDictationHistory(original: String, rewritten: String, mode: ToneMode) {
+        dictationHistory.add(0, DictationItem(System.currentTimeMillis(), original, rewritten, mode))
+        if (dictationHistory.size > 15) dictationHistory.removeAt(dictationHistory.lastIndex)
+        xp += 5
+        gems += 1
+        saveStats()
+    }
+
+    fun purchaseGemItem(item: GemStoreItem): Boolean {
+        if (unlockedItems.contains(item.id) || gems < item.cost) return false
+        gems -= item.cost
+        unlockedItems.add(item.id)
+        prefs.edit().putStringSet("unlocked_items", unlockedItems.toSet()).apply()
+        saveStats()
+        return true
+    }
+
+    fun isScenarioUnlocked(scenario: SpeakingScenario): Boolean {
+        return !scenario.isLockedByGems || unlockedItems.contains(scenario.id)
+    }
+
+    fun saveUserLevel(level: String) {
+        updateSettings(settings.copy(userLevel = level))
+        xp += 25
+        gems += 10
+        saveStats()
+    }
+
+    fun resetProgress() {
+        streakDays = 1
+        gems = 60
+        xp = 0
+        minutesToday = 0
+        wordsSpoken = 0
+        fluencyScore = 60
+        grammarScore = 60
+        vocabScore = 60
+        pronunciationScore = 60
+        completedLessons.clear()
+        completedWorksheets.clear()
+        unlockedItems.clear()
+        dictationHistory.clear()
+        weeklyMinutes[6] = 0
+        prefs.edit()
+            .remove("completed_lessons")
+            .remove("completed_worksheets")
+            .remove("unlocked_items")
+            .apply()
+        saveStats()
+    }
+
+    private fun saveStats() {
+        prefs.edit()
+            .putInt("streak_days", streakDays)
+            .putInt("gems", gems)
+            .putInt("xp", xp)
+            .putInt("minutes_today", minutesToday)
+            .putInt("words_spoken", wordsSpoken)
+            .putInt("fluency_score", fluencyScore)
+            .putInt("grammar_score", grammarScore)
+            .putInt("vocab_score", vocabScore)
+            .putInt("pron_score", pronunciationScore)
+            .apply()
+    }
+}

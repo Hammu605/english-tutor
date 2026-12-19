@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.EnglishTutor" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#14141A</item>
+        <item name="android:statusBarColor">#14141A</item>
+        <item name="android:navigationBarColor">#1C1C22</item>
+    </style>
+</resources>
