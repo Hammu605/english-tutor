@@ -99,6 +99,8 @@ fun SpeakScreen(
     var inputText by remember { mutableStateOf("") }
     var turnIndex by remember(selectedScenario.id) { mutableIntStateOf(0) }
     var isThinking by remember { mutableStateOf(false) }
+    var lastLatencyMs by remember { mutableStateOf<Long?>(null) }
+    var wasInterrupted by remember { mutableStateOf(false) }
     var consecutiveNoiseCount by remember { mutableIntStateOf(0) }
     var lastNoisePromptAt by remember { mutableStateOf(0L) }
     val primarySpeakerName = appState.voiceProfiles.firstOrNull { it.isPrimary }?.name
@@ -106,6 +108,7 @@ fun SpeakScreen(
 
     val isListening by speechHelper.isListening.collectAsState()
     val isSpeaking by speechHelper.isSpeaking.collectAsState()
+    val isBargeInArmed by speechHelper.isBargeInArmed.collectAsState()
     val rmsLevel by speechHelper.rmsLevel.collectAsState()
     val partialText by speechHelper.partialText.collectAsState()
     val isEarpieceMode by callAudioManager.isEarpieceMode.collectAsState()
@@ -121,12 +124,14 @@ fun SpeakScreen(
     }
     val listState = rememberLazyListState()
 
-    // Ensure call audio & proximity lock are cleaned up when leaving Call Mode or screen
+    // Ensure call audio, barge-in & proximity lock are cleaned up when leaving Call Mode or screen
     DisposableEffect(isCallMode) {
         if (!isCallMode) {
+            speechHelper.stopBargeInMonitor()
             callAudioManager.stopCallAudio()
         }
         onDispose {
+            speechHelper.stopBargeInMonitor()
             if (isCallMode) {
                 callAudioManager.stopCallAudio()
             }
@@ -153,7 +158,9 @@ fun SpeakScreen(
 
     fun startMicListen() {
         if (onRequestMicPermission()) {
+            wasInterrupted = false
             speechHelper.startListening(
+                languageCode = appState.settings.micLanguage,
                 onResult = { spoken ->
                     if (isCallMode && appState.settings.ignoreNoiseInCall && !isMeaningfulSpeech(spoken)) {
                         consecutiveNoiseCount++
@@ -169,7 +176,7 @@ fun SpeakScreen(
                                 onDone = {
                                     if (isCallMode && autoHandsFree) {
                                         scope.launch {
-                                            delay(400L)
+                                            delay(350L)
                                             if (isCallMode && !isListening && !isSpeaking) startMicListen()
                                         }
                                     }
@@ -177,7 +184,7 @@ fun SpeakScreen(
                             )
                         } else if (autoHandsFree) {
                             scope.launch {
-                                delay(350L)
+                                delay(300L)
                                 if (isCallMode && !isListening && !isSpeaking) startMicListen()
                             }
                         }
@@ -188,11 +195,12 @@ fun SpeakScreen(
                 },
                 onError = { err ->
                     val isSilenceOrNoise = err.contains("No speech", ignoreCase = true) ||
-                        err.contains("hear speech clearly", ignoreCase = true)
+                        err.contains("hear speech clearly", ignoreCase = true) ||
+                        err.contains("busy", ignoreCase = true)
                     if (isCallMode && autoHandsFree && isSilenceOrNoise) {
                         // Silently re-arm continuous mic during call
                         scope.launch {
-                            delay(450L)
+                            delay(if (err.contains("busy", ignoreCase = true)) 700L else 350L)
                             if (isCallMode && !isListening && !isSpeaking && !isThinking) {
                                 startMicListen()
                             }
@@ -205,6 +213,23 @@ fun SpeakScreen(
         }
     }
 
+    // Gemini Live style barge-in: monitor mic while AI speaks & interrupt instantly when user speaks
+    LaunchedEffect(isSpeaking, isCallMode, appState.settings.bargeInEnabled, isEarpieceMode) {
+        if (isCallMode && isSpeaking && appState.settings.bargeInEnabled) {
+            speechHelper.startBargeInMonitor(earpieceMode = isEarpieceMode) {
+                wasInterrupted = true
+                scope.launch {
+                    delay(120L)
+                    if (isCallMode && !isListening && !isThinking) {
+                        startMicListen()
+                    }
+                }
+            }
+        } else if (!isSpeaking) {
+            speechHelper.stopBargeInMonitor()
+        }
+    }
+
     sendMessage = { raw ->
         val text = raw.trim()
         if (text.isNotBlank()) {
@@ -212,14 +237,19 @@ fun SpeakScreen(
             val userMsgId = System.currentTimeMillis()
             messages.add(ChatMessage(id = userMsgId, isUser = true, text = text))
             isThinking = true
+            val historySnapshot = messages.dropLast(1).takeLast(4)
             scope.launch {
+                val startAt = System.currentTimeMillis()
                 val (reply, feedback) = SmartTutorEngine.generateReply(
                     userText = text,
                     scenario = selectedScenario,
                     turnIndex = turnIndex,
                     settings = appState.settings,
-                    speakerName = primarySpeakerName
+                    speakerName = primarySpeakerName,
+                    fastCallMode = isCallMode && appState.settings.fastCallReplies,
+                    recentHistory = historySnapshot
                 )
+                lastLatencyMs = System.currentTimeMillis() - startAt
                 turnIndex++
                 val idx = messages.indexOfFirst { it.id == userMsgId }
                 if (idx >= 0) {
@@ -237,9 +267,9 @@ fun SpeakScreen(
                     earpieceMode = isCallMode && isEarpieceMode,
                     onError = { err -> onNotify(err) },
                     onDone = {
-                        if (isCallMode && autoHandsFree) {
+                        if (isCallMode && autoHandsFree && !wasInterrupted) {
                             scope.launch {
-                                delay(450L)
+                                delay(350L)
                                 if (isCallMode && !isListening && !isSpeaking) {
                                     startMicListen()
                                 }
@@ -353,14 +383,23 @@ fun SpeakScreen(
                     )
                     Text(
                         text = when {
+                            wasInterrupted && isListening -> "Interrupted! Listening..."
                             isListening -> "Listening to you..."
-                            isThinking -> "Tutor is thinking..."
+                            isThinking -> "Replying fast..."
+                            isSpeaking && isBargeInArmed -> "Speaking (speak anytime to interrupt)"
                             isSpeaking -> "Tutor is speaking..."
                             else -> "Tap mic to start talking"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = if (isListening) MintAccent else PurplePrimary
                     )
+                    if (lastLatencyMs != null) {
+                        Text(
+                            text = "Last reply: ${lastLatencyMs}ms" + if (appState.settings.fastCallReplies) " • Fast Mode" else "",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                    }
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -464,6 +503,7 @@ fun SpeakScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             IconButton(
                                 onClick = {
+                                    speechHelper.stopBargeInMonitor()
                                     speechHelper.stopListening()
                                     speechHelper.stopSpeaking()
                                     callAudioManager.stopCallAudio()

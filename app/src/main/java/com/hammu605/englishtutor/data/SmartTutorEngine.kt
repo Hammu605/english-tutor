@@ -153,10 +153,10 @@ object SmartTutorEngine {
     }
 
     fun defaultModelsFor(provider: AiProvider): List<String> = when (provider) {
-        AiProvider.GEMINI -> listOf("gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-1.5-pro")
-        AiProvider.OPENAI -> listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini")
-        AiProvider.GROQ -> listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "gemma2-9b-it")
-        AiProvider.OPENROUTER -> listOf("openai/gpt-4o-mini", "google/gemini-2.0-flash-001", "meta-llama/llama-3.3-70b-instruct")
+        AiProvider.GEMINI -> listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-pro")
+        AiProvider.OPENAI -> listOf("gpt-4o-mini", "gpt-4.1-mini", "gpt-4o")
+        AiProvider.GROQ -> listOf("llama-3.1-8b-instant", "llama-3.3-70b-versatile", "gemma2-9b-it")
+        AiProvider.OPENROUTER -> listOf("google/gemini-2.5-flash", "openai/gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct")
         else -> emptyList()
     }
 
@@ -233,7 +233,12 @@ object SmartTutorEngine {
             return false to "Please enter your ${settings.aiProvider.label} API key."
         }
         val start = System.currentTimeMillis()
-        val (reply, err) = callRawCloudPromptDetailed("Reply with just: OK", settings)
+        val (reply, err) = callRawCloudPromptDetailed(
+            prompt = "Reply with just: OK",
+            settings = settings,
+            fastMode = true,
+            maxOutputTokens = 16
+        )
         val ms = System.currentTimeMillis() - start
         return if (!reply.isNullOrBlank()) {
             val modelLabel = settings.customAiModel.ifBlank {
@@ -250,12 +255,18 @@ object SmartTutorEngine {
         scenario: SpeakingScenario,
         turnIndex: Int,
         settings: AppSettings,
-        speakerName: String? = null
+        speakerName: String? = null,
+        fastCallMode: Boolean = false,
+        recentHistory: List<ChatMessage> = emptyList()
     ): Pair<String, GrammarFeedback> {
         val offlineFeedback = analyzeOffline(userText, settings.showHinglishHints)
 
         if (settings.aiProvider != AiProvider.OFFLINE && settings.apiKey.isNotBlank()) {
-            val cloud = callCloudTutor(userText, scenario, settings, speakerName)
+            val cloud = if (fastCallMode) {
+                callFastCallTutor(userText, scenario, settings, speakerName, recentHistory, offlineFeedback)
+            } else {
+                callCloudTutor(userText, scenario, settings, speakerName)
+            }
             if (cloud != null) return cloud
         }
 
@@ -380,6 +391,43 @@ object SmartTutorEngine {
         }
     }
 
+    private suspend fun callFastCallTutor(
+        userText: String,
+        scenario: SpeakingScenario,
+        settings: AppSettings,
+        speakerName: String?,
+        recentHistory: List<ChatMessage>,
+        offlineFeedback: GrammarFeedback
+    ): Pair<String, GrammarFeedback>? {
+        val historyLines = recentHistory.takeLast(4).joinToString("\n") { msg ->
+            if (msg.isUser) "User: ${msg.text.take(120)}" else "You: ${msg.text.take(120)}"
+        }
+        val nameNote = if (!speakerName.isNullOrBlank()) "Caller name: $speakerName." else ""
+        val prompt = buildString {
+            append("You are on a LIVE phone call practicing spoken English as \"${scenario.role}\" (${scenario.title}). $nameNote ")
+            append("Reply in 1 short natural spoken sentence (max 22 words). NO markdown, NO quotes, NO JSON, NO lists, NO tips. ")
+            if (historyLines.isNotBlank()) {
+                append("\nRecent call:\n$historyLines\n")
+            }
+            append("User: $userText\nYou:")
+        }
+        val (raw, _) = callRawCloudPromptDetailed(
+            prompt = prompt,
+            settings = settings,
+            fastMode = true,
+            maxOutputTokens = 72
+        )
+        val reply = raw
+            ?.replace(Regex("[\"*#`]"), "")
+            ?.lineSequence()
+            ?.map { it.trim() }
+            ?.firstOrNull { it.isNotBlank() }
+            ?.removePrefix("You:")
+            ?.trim()
+            ?.take(220)
+        return if (!reply.isNullOrBlank()) reply to offlineFeedback else null
+    }
+
     private suspend fun callCloudTutor(
         userText: String,
         scenario: SpeakingScenario,
@@ -393,7 +441,13 @@ object SmartTutorEngine {
             Respond in strict JSON with these keys only:
             {"reply":"short natural conversational reply (1-2 sentences)","corrected":"corrected version of student sentence","tip":"brief English grammar/fluency tip","hinglishHint":"short encouraging hint in Hinglish","score":85}
         """.trimIndent()
-        val raw = callRawCloudPrompt(prompt, settings) ?: return null
+        val (raw, _) = callRawCloudPromptDetailed(
+            prompt = prompt,
+            settings = settings,
+            fastMode = true,
+            maxOutputTokens = 220
+        )
+        if (raw.isNullOrBlank()) return null
         return try {
             val jsonStr = raw.substringAfter("{").substringBeforeLast("}").let { "{$it}" }
             val obj = JSONObject(jsonStr)
@@ -409,48 +463,117 @@ object SmartTutorEngine {
     }
 
     private suspend fun callRawCloudPrompt(prompt: String, settings: AppSettings): String? {
-        return callRawCloudPromptDetailed(prompt, settings).first
+        return callRawCloudPromptDetailed(prompt, settings, fastMode = true, maxOutputTokens = 180).first
+    }
+
+    private fun buildGeminiThinkingConfig(model: String): JSONObject? {
+        val lower = model.lowercase()
+        return when {
+            lower.contains("gemini-3") || lower.contains("gemini-4") ->
+                JSONObject().put("thinkingLevel", "MINIMAL")
+            lower.contains("gemini-2.5") ->
+                JSONObject().put("thinkingBudget", 0).put("includeThoughts", false)
+            else -> null
+        }
+    }
+
+    private suspend fun callGeminiOnce(
+        model: String,
+        apiKey: String,
+        prompt: String,
+        maxOutputTokens: Int,
+        thinkingConfig: JSONObject?
+    ): Triple<Int, String?, String?> {
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${apiKey.trim()}")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 12000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Connection", "keep-alive")
+        }
+        val genConfig = JSONObject()
+            .put("maxOutputTokens", maxOutputTokens)
+            .put("temperature", 0.6)
+        if (thinkingConfig != null) {
+            genConfig.put("thinkingConfig", thinkingConfig)
+        }
+        val body = JSONObject()
+            .put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().put(
+                        "parts",
+                        JSONArray().put(JSONObject().put("text", prompt))
+                    )
+                )
+            )
+            .put("generationConfig", genConfig)
+
+        OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+        val code = conn.responseCode
+        return if (code in 200..299) {
+            val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
+            val parts = JSONObject(resp).getJSONArray("candidates")
+                .getJSONObject(0)
+                .getJSONObject("content")
+                .getJSONArray("parts")
+            // Skip any thought parts if the model still returned them
+            var answer: String? = null
+            for (i in 0 until parts.length()) {
+                val p = parts.optJSONObject(i) ?: continue
+                if (!p.optBoolean("thought", false)) {
+                    val t = p.optString("text")
+                    if (t.isNotBlank()) {
+                        answer = t
+                        break
+                    }
+                }
+            }
+            Triple(code, answer ?: parts.getJSONObject(0).optString("text"), null)
+        } else {
+            val err = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(220)
+            Triple(code, null, "Gemini HTTP $code: ${err.ifBlank { conn.responseMessage ?: "Error" }}")
+        }
     }
 
     private suspend fun callRawCloudPromptDetailed(
         prompt: String,
-        settings: AppSettings
+        settings: AppSettings,
+        fastMode: Boolean = false,
+        maxOutputTokens: Int = 180
     ): Pair<String?, String?> = withContext(Dispatchers.IO) {
         try {
             when (settings.aiProvider) {
                 AiProvider.GEMINI -> {
-                    val model = settings.customAiModel.trim().ifBlank { "gemini-2.0-flash" }
-                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${settings.apiKey.trim()}")
-                    val conn = (url.openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = 10000
-                        readTimeout = 15000
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json")
-                    }
-                    val body = JSONObject().put(
-                        "contents",
-                        JSONArray().put(
-                            JSONObject().put(
-                                "parts",
-                                JSONArray().put(JSONObject().put("text", prompt))
-                            )
-                        )
+                    val model = settings.customAiModel.trim().ifBlank { "gemini-2.5-flash" }
+                    val thinking = if (fastMode) buildGeminiThinkingConfig(model) else null
+                    val (code, text, err) = callGeminiOnce(
+                        model = model,
+                        apiKey = settings.apiKey,
+                        prompt = prompt,
+                        maxOutputTokens = maxOutputTokens,
+                        thinkingConfig = thinking
                     )
-                    OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                    val code = conn.responseCode
-                    if (code in 200..299) {
-                        val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
-                        val text = JSONObject(resp).getJSONArray("candidates")
-                            .getJSONObject(0)
-                            .getJSONObject("content")
-                            .getJSONArray("parts")
-                            .getJSONObject(0)
-                            .getString("text")
+                    if (code in 200..299 && !text.isNullOrBlank()) {
                         text to null
+                    } else if (code == 400 && thinking != null) {
+                        // Retry cleanly if a specific model variant rejects thinkingConfig (e.g. minimal vs budget)
+                        val altThinking = if (thinking.has("thinkingLevel")) {
+                            JSONObject().put("thinkingBudget", 0).put("includeThoughts", false)
+                        } else {
+                            JSONObject().put("thinkingLevel", "MINIMAL")
+                        }
+                        val (code2, text2, _) = callGeminiOnce(model, settings.apiKey, prompt, maxOutputTokens, altThinking)
+                        if (code2 in 200..299 && !text2.isNullOrBlank()) {
+                            text2 to null
+                        } else {
+                            val (code3, text3, err3) = callGeminiOnce(model, settings.apiKey, prompt, maxOutputTokens, null)
+                            if (code3 in 200..299) text3 to null else null to (err3 ?: err)
+                        }
                     } else {
-                        val err = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(200)
-                        null to "Gemini HTTP $code: ${err.ifBlank { conn.responseMessage ?: "Error" }}"
+                        null to err
                     }
                 }
                 AiProvider.OPENAI, AiProvider.GROQ, AiProvider.OPENROUTER, AiProvider.CUSTOM -> {
@@ -463,21 +586,24 @@ object SmartTutorEngine {
                     if (endpoint.isBlank()) return@withContext null to "Custom endpoint URL is empty."
                     val model = settings.customAiModel.trim().ifBlank {
                         when (settings.aiProvider) {
-                            AiProvider.GROQ -> "llama-3.3-70b-versatile"
-                            AiProvider.OPENROUTER -> "openai/gpt-4o-mini"
+                            AiProvider.GROQ -> "llama-3.1-8b-instant"
+                            AiProvider.OPENROUTER -> "google/gemini-2.5-flash"
                             else -> "gpt-4o-mini"
                         }
                     }
                     val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
-                        connectTimeout = 10000
-                        readTimeout = 15000
+                        connectTimeout = 8000
+                        readTimeout = 12000
                         doOutput = true
                         setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("Connection", "keep-alive")
                         setRequestProperty("Authorization", "Bearer ${settings.apiKey.trim()}")
                     }
                     val body = JSONObject()
                         .put("model", model)
+                        .put("max_tokens", maxOutputTokens)
+                        .put("temperature", 0.6)
                         .put(
                             "messages",
                             JSONArray().put(JSONObject().put("role", "user").put("content", prompt))

@@ -171,6 +171,9 @@ class AppState(context: Context) {
             voiceName = prefs.getString("voice_name", "Default Voice") ?: "Default Voice",
             customVoiceUrl = prefs.getString("custom_voice_url", "") ?: "",
             alwaysOnMicInCall = prefs.getBoolean("always_on_mic", true),
+            bargeInEnabled = prefs.getBoolean("barge_in_enabled", true),
+            fastCallReplies = prefs.getBoolean("fast_call_replies", true),
+            micLanguage = prefs.getString("mic_language", "en-IN") ?: "en-IN",
             ignoreNoiseInCall = prefs.getBoolean("ignore_noise", true),
             askBeforeOtherSpeaker = prefs.getBoolean("ask_other_speaker", true),
             showHinglishHints = prefs.getBoolean("show_hinglish", true),
@@ -193,6 +196,9 @@ class AppState(context: Context) {
             .putString("voice_name", newSettings.voiceName)
             .putString("custom_voice_url", newSettings.customVoiceUrl)
             .putBoolean("always_on_mic", newSettings.alwaysOnMicInCall)
+            .putBoolean("barge_in_enabled", newSettings.bargeInEnabled)
+            .putBoolean("fast_call_replies", newSettings.fastCallReplies)
+            .putString("mic_language", newSettings.micLanguage)
             .putBoolean("ignore_noise", newSettings.ignoreNoiseInCall)
             .putBoolean("ask_other_speaker", newSettings.askBeforeOtherSpeaker)
             .putBoolean("show_hinglish", newSettings.showHinglishHints)

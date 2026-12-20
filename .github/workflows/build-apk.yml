@@ -36,27 +36,27 @@ jobs:
         run: gradle assembleDebug --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk English-Tutor-v1.3.0.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk English-Tutor-v1.4.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v1.3.0
-          path: English-Tutor-v1.3.0.apk
+          name: English-Tutor-v1.4.0
+          path: English-Tutor-v1.4.0.apk
 
-      - name: Create GitHub Release v1.3.0
+      - name: Create GitHub Release v1.4.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.0
-          name: "English Tutor v1.3.0"
+          tag_name: v1.4.0
+          name: "English Tutor v1.4.0"
           body: |
-            Automated build of **English Tutor** (`v1.3.0`) — Full-page Settings, Live AI Connection Test & Model Picker (Gemini/OpenAI/Groq/OpenRouter), Voice Profiles (5–6 samples), and Always-On Smart Call Mic!
+            Automated build of **English Tutor** (`v1.4.0`) — Ultra-fast low-thinking Gemini Call Mode, Gemini-Live-style **Barge-In (interrupt while AI speaks)**, and upgraded non-cutoff Mic!
 
-            ### What's New in v1.3.0
-            - **Full-Page Settings Screen:** Replaced the popup dialog with a full-screen Settings page showing live **Connection Status** for both AI Chat and Voice APIs.
-            - **AI Model Chips + Load Models + Test AI API:** Pick **Gemini** (`gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-1.5-flash`, `gemini-1.5-pro`), **OpenAI**, **Groq**, or **OpenRouter** models just like Fish Audio, fetch live models directly with your API key, and verify connection + latency / exact HTTP error.
-            - **Voice Profiles (5–6 Samples):** Record 5–6 short voice samples to save people by name; the tutor addresses the recognized primary caller by name during calls.
-            - **Always-On Smart Call Mic:** Continuously re-arms during calls, ignores short background noise/blips silently, and asks at most once (45s cooldown) if repeated unclear sounds happen so you never get irritated.
-          files: English-Tutor-v1.3.0.apk
+            ### What's New in v1.4.0
+            - **Ultra-Fast Replies in Call Mode:** Automatically disables/minimizes thinking tokens (`thinkingLevel: "MINIMAL"` for Gemini 3.x/4.x, `thinkingBudget: 0` for Gemini 2.5, with automatic fallback retry!), caps call responses to 1 short spoken sentence (`maxOutputTokens: 72`), skips slow JSON generation in Call Mode, and keeps last 4 turns of context. Shows live reply latency (`ms`) right on the call screen!
+            - **Gemini Live Style Barge-In:** Mic stays armed while the AI speaks using hardware `AcousticEchoCanceler` + `NoiseSuppressor` (`VOICE_COMMUNICATION`). Start speaking anytime to immediately interrupt the tutor and get heard!
+            - **Better Non-Cutoff Mic:** Increased silence tolerance (`2200ms` complete / `1700ms` possibly complete), `maxResults=3` best/longest transcript selection, partial-text recovery on `NO_MATCH`/`TIMEOUT`, and selectable Mic Language (`en-IN`, `en-US`, `hi-IN`).
+            - **Updated Gemini Presets:** Replaced deprecated `gemini-1.5-*` defaults with `gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.0-flash`, and `gemini-2.5-pro`.
+          files: English-Tutor-v1.4.0.apk
           draft: false
           prerelease: false

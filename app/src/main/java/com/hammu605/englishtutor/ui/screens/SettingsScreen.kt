@@ -111,6 +111,9 @@ fun SettingsScreen(
     var voiceTestOk by remember { mutableStateOf(appState.lastVoiceConnected) }
 
     var alwaysOnMic by remember { mutableStateOf(appState.settings.alwaysOnMicInCall) }
+    var bargeInEnabled by remember { mutableStateOf(appState.settings.bargeInEnabled) }
+    var fastCallReplies by remember { mutableStateOf(appState.settings.fastCallReplies) }
+    var micLanguage by remember { mutableStateOf(appState.settings.micLanguage.ifBlank { "en-IN" }) }
     var ignoreNoise by remember { mutableStateOf(appState.settings.ignoreNoiseInCall) }
     var askOtherSpeaker by remember { mutableStateOf(appState.settings.askBeforeOtherSpeaker) }
     var hinglish by remember { mutableStateOf(appState.settings.showHinglishHints) }
@@ -136,6 +139,9 @@ fun SettingsScreen(
         voiceName = voiceName,
         customVoiceUrl = customVoiceUrl,
         alwaysOnMicInCall = alwaysOnMic,
+        bargeInEnabled = bargeInEnabled,
+        fastCallReplies = fastCallReplies,
+        micLanguage = micLanguage,
         ignoreNoiseInCall = ignoreNoise,
         askBeforeOtherSpeaker = askOtherSpeaker,
         showHinglishHints = hinglish,
@@ -622,10 +628,27 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("4. Call & Smart Listening", style = MaterialTheme.typography.titleMedium)
+                        ToggleRow("Fast short replies (low thinking)", fastCallReplies) { fastCallReplies = it }
+                        ToggleRow("Interrupt AI while speaking (Barge-in)", bargeInEnabled) { bargeInEnabled = it }
                         ToggleRow("Always-on mic during calls", alwaysOnMic) { alwaysOnMic = it }
                         ToggleRow("Ignore background noise (rare check-in)", ignoreNoise) { ignoreNoise = it }
                         ToggleRow("Ask before answering another speaker", askOtherSpeaker) { askOtherSpeaker = it }
                         ToggleRow("Show Hinglish tips", hinglish) { hinglish = it }
+                        Spacer(Modifier.height(4.dp))
+                        Text("Mic Recognition Language:", style = MaterialTheme.typography.labelLarge, color = MintAccent)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(listOf("en-IN" to "Indian English", "en-US" to "US English", "hi-IN" to "Hindi / Hinglish")) { (code, label) ->
+                                FilterChip(
+                                    selected = micLanguage == code,
+                                    onClick = { micLanguage = code },
+                                    label = { Text(label, fontSize = 11.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MintDim,
+                                        selectedLabelColor = MintAccent
+                                    )
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(4.dp))
                         Text("Tutor Voice Speed: ${"%.1f".format(speed)}x", style = MaterialTheme.typography.bodyLarge)
                         Slider(value = speed, onValueChange = { speed = it }, valueRange = 0.7f..1.3f)

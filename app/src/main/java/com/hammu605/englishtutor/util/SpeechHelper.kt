@@ -1,9 +1,15 @@
 package com.hammu605.englishtutor.util
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
 import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -15,9 +21,12 @@ import com.hammu605.englishtutor.data.FishVoicePreset
 import com.hammu605.englishtutor.data.VoiceProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -29,6 +38,7 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import kotlin.math.sqrt
 
 class SpeechHelper(private val context: Context) {
     private var speechRecognizer: SpeechRecognizer? = null
@@ -36,6 +46,9 @@ class SpeechHelper(private val context: Context) {
     private var mediaPlayer: MediaPlayer? = null
     private var ttsReady = false
     private var pendingDoneCallback: (() -> Unit)? = null
+    private var bargeInJob: Job? = null
+    private var lastPartialCaptured = ""
+    private var lastListeningActive = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val _isListening = MutableStateFlow(false)
@@ -43,6 +56,9 @@ class SpeechHelper(private val context: Context) {
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking
+
+    private val _isBargeInArmed = MutableStateFlow(false)
+    val isBargeInArmed: StateFlow<Boolean> = _isBargeInArmed
 
     private val _rmsLevel = MutableStateFlow(0f)
     val rmsLevel: StateFlow<Float> = _rmsLevel
@@ -60,6 +76,7 @@ class SpeechHelper(private val context: Context) {
                     }
 
                     override fun onDone(utteranceId: String?) {
+                        stopBargeInMonitor()
                         _isSpeaking.value = false
                         val cb = pendingDoneCallback
                         pendingDoneCallback = null
@@ -68,6 +85,7 @@ class SpeechHelper(private val context: Context) {
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
+                        stopBargeInMonitor()
                         _isSpeaking.value = false
                         pendingDoneCallback = null
                     }
@@ -308,11 +326,13 @@ class SpeechHelper(private val context: Context) {
                 setAudioAttributes(buildAudioAttributes(earpieceMode))
                 setDataSource(file.absolutePath)
                 setOnCompletionListener {
+                    stopBargeInMonitor()
                     _isSpeaking.value = false
                     file.delete()
                     if (onDone != null) scope.launch { onDone() }
                 }
                 setOnErrorListener { _, _, _ ->
+                    stopBargeInMonitor()
                     _isSpeaking.value = false
                     file.delete()
                     true
@@ -327,6 +347,7 @@ class SpeechHelper(private val context: Context) {
     }
 
     fun stopSpeaking() {
+        stopBargeInMonitor()
         pendingDoneCallback = null
         try {
             tts?.stop()
@@ -340,23 +361,124 @@ class SpeechHelper(private val context: Context) {
         _isSpeaking.value = false
     }
 
+    /**
+     * Full-duplex barge-in detector (Gemini Live style).
+     * Listens using VOICE_COMMUNICATION + hardware AcousticEchoCanceler while AI speaks,
+     * and interrupts playback instantly when the user starts talking.
+     */
+    @SuppressLint("MissingPermission")
+    fun startBargeInMonitor(
+        earpieceMode: Boolean,
+        onInterrupt: () -> Unit
+    ) {
+        stopBargeInMonitor()
+        _isBargeInArmed.value = true
+        bargeInJob = scope.launch(Dispatchers.IO) {
+            // Brief settle delay so initial speaker pop doesn't trigger self-interrupt
+            delay(380L)
+            val sampleRate = 16000
+            val chunkSamples = 1280 // 80ms
+            val minBuf = AudioRecord.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minBuf <= 0) return@launch
+
+            var recorder: AudioRecord? = null
+            var aec: AcousticEchoCanceler? = null
+            var ns: NoiseSuppressor? = null
+            try {
+                recorder = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBuf * 2, chunkSamples * 4)
+                )
+                if (recorder.state != AudioRecord.STATE_INITIALIZED) return@launch
+
+                if (AcousticEchoCanceler.isAvailable()) {
+                    aec = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true }
+                }
+                if (NoiseSuppressor.isAvailable()) {
+                    ns = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+                }
+
+                recorder.startRecording()
+                val buf = ShortArray(chunkSamples)
+                // Tighter threshold in earpiece mode (virtually no bleed); slightly higher on speaker
+                val threshold = if (earpieceMode) 0.048f else 0.11f
+                var hotFrames = 0
+
+                while (isActive && _isSpeaking.value) {
+                    val read = recorder.read(buf, 0, chunkSamples)
+                    if (read <= 0) continue
+                    var sq = 0.0
+                    for (i in 0 until read) {
+                        val s = buf[i].toDouble()
+                        sq += s * s
+                    }
+                    val rms = (sqrt(sq / read) / 32768.0).toFloat()
+                    _rmsLevel.value = (rms / 0.15f).coerceIn(0f, 1f)
+
+                    if (rms > threshold) {
+                        hotFrames++
+                        if (hotFrames >= 3) { // ~240ms of real human voice
+                            withContext(Dispatchers.Main) {
+                                if (_isSpeaking.value) {
+                                    stopSpeaking()
+                                    onInterrupt()
+                                }
+                            }
+                            break
+                        }
+                    } else if (hotFrames > 0) {
+                        hotFrames--
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                try {
+                    aec?.release()
+                    ns?.release()
+                    recorder?.stop()
+                    recorder?.release()
+                } catch (_: Exception) {
+                }
+                _isBargeInArmed.value = false
+            }
+        }
+    }
+
+    fun stopBargeInMonitor() {
+        bargeInJob?.cancel()
+        bargeInJob = null
+        _isBargeInArmed.value = false
+    }
+
     fun startListening(
         languageCode: String = "en-IN",
         onResult: (String) -> Unit,
         onError: (String) -> Unit
     ) {
+        stopBargeInMonitor()
         stopSpeaking()
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             onError("Speech recognition is not available on this device.")
             return
         }
         try {
+            lastPartialCaptured = ""
+            lastListeningActive = true
+            speechRecognizer?.cancel()
             speechRecognizer?.destroy()
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context)
             speechRecognizer?.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     _isListening.value = true
                     _partialText.value = ""
+                    lastPartialCaptured = ""
                 }
 
                 override fun onBeginningOfSpeech() {}
@@ -375,12 +497,24 @@ class SpeechHelper(private val context: Context) {
                 override fun onError(error: Int) {
                     _isListening.value = false
                     _rmsLevel.value = 0f
+                    val recovered = lastPartialCaptured.trim()
+                    lastPartialCaptured = ""
+                    _partialText.value = ""
+                    // If user already spoke real words before Android threw NO_MATCH/TIMEOUT, keep them!
+                    if (recovered.length >= 2 && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
+                        lastListeningActive = false
+                        onResult(recovered)
+                        return
+                    }
+                    lastListeningActive = false
                     val msg = when (error) {
                         SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
                         SpeechRecognizer.ERROR_NO_MATCH -> "Couldn't hear speech clearly. Try again."
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected."
                         SpeechRecognizer.ERROR_NETWORK -> "Network error during recognition."
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is off."
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognizer busy, retrying..."
+                        SpeechRecognizer.ERROR_CLIENT -> "No speech detected."
                         else -> "Could not recognize speech. Please retry."
                     }
                     onError(msg)
@@ -389,11 +523,19 @@ class SpeechHelper(private val context: Context) {
                 override fun onResults(results: Bundle?) {
                     _isListening.value = false
                     _rmsLevel.value = 0f
-                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
-                        .orEmpty()
+                    lastListeningActive = false
+                    val candidates = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    val best = candidates.firstOrNull { it.isNotBlank() }.orEmpty()
+                    val partial = lastPartialCaptured.trim()
+                    // Prefer the fuller transcript if Android truncated the final candidate
+                    val chosen = when {
+                        best.isBlank() -> partial
+                        partial.split(" ").size > best.split(" ").size + 1 -> partial
+                        else -> best
+                    }.trim()
+                    lastPartialCaptured = ""
                     _partialText.value = ""
-                    if (text.isNotBlank()) onResult(text)
+                    if (chosen.isNotBlank()) onResult(chosen)
                     else onError("No speech detected.")
                 }
 
@@ -401,7 +543,10 @@ class SpeechHelper(private val context: Context) {
                     val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
                         .orEmpty()
-                    _partialText.value = text
+                    if (text.isNotBlank()) {
+                        lastPartialCaptured = text
+                        _partialText.value = text
+                    }
                 }
 
                 override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -410,17 +555,25 @@ class SpeechHelper(private val context: Context) {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageCode)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageCode)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+                // Generous silence windows so the mic never cuts off mid-sentence
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1700L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L)
             }
             speechRecognizer?.startListening(intent)
         } catch (e: Exception) {
             _isListening.value = false
+            lastListeningActive = false
             onError(e.message ?: "Unable to start microphone.")
         }
     }
 
     fun stopListening() {
+        lastListeningActive = false
         try {
             speechRecognizer?.stopListening()
         } catch (_: Exception) {
@@ -431,6 +584,7 @@ class SpeechHelper(private val context: Context) {
 
     fun release() {
         try {
+            stopBargeInMonitor()
             speechRecognizer?.destroy()
             stopSpeaking()
             tts?.shutdown()

@@ -137,6 +137,7 @@ fun DictateScreen(
                                 speechHelper.stopListening()
                             } else if (onRequestMicPermission()) {
                                 speechHelper.startListening(
+                                    languageCode = appState.settings.micLanguage,
                                     onResult = { spoken ->
                                         previousText = text
                                         text = if (text.isBlank()) spoken else "$text $spoken"
