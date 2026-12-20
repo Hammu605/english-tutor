@@ -234,7 +234,7 @@ class SpeechHelper(private val context: Context) {
                     val body = JSONObject().apply {
                         put("text", text)
                         put("format", "mp3")
-                        put("mp3_bitrate", 128)
+                        put("mp3_bitrate", 96) // lower bitrate = faster streaming in live calls
                         if (settings.voiceId.isNotBlank()) put("reference_id", settings.voiceId.trim())
                     }
                     Triple(
@@ -290,25 +290,30 @@ class SpeechHelper(private val context: Context) {
                 VoiceProvider.ANDROID_TTS -> return@withContext null to null
             }
 
-            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 12000
-                readTimeout = 25000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-                headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            }
-            OutputStreamWriter(conn.outputStream).use { it.write(bodyJson.toString()) }
-            val code = conn.responseCode
-            if (code in 200..299) {
-                conn.inputStream.use { input ->
-                    FileOutputStream(outFile).use { output -> input.copyTo(output) }
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 10000
+                    readTimeout = 20000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    headers.forEach { (k, v) -> setRequestProperty(k, v) }
                 }
-                if (outFile.length() > 100L) outFile to null
-                else null to "Received empty audio response from server."
-            } else {
-                val errBody = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(200)
-                null to "API Error HTTP $code: ${errBody.ifBlank { conn.responseMessage ?: "Request rejected" }}"
+                OutputStreamWriter(conn.outputStream).use { it.write(bodyJson.toString()) }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    conn.inputStream.use { input ->
+                        FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                    }
+                    if (outFile.length() > 100L) outFile to null
+                    else null to "Received empty audio response from server."
+                } else {
+                    val errBody = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(200)
+                    null to "API Error HTTP $code: ${errBody.ifBlank { conn.responseMessage ?: "Request rejected" }}"
+                }
+            } finally {
+                try { conn?.disconnect() } catch (_: Exception) {}
             }
         } catch (e: Exception) {
             null to "Network error: ${e.message ?: "Unable to connect"}"

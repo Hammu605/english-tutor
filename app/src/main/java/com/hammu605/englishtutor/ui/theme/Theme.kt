@@ -9,11 +9,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val BgDark = Color(0xFF14141A)
-val SurfaceDark = Color(0xFF1C1C22)
-val CardDark = Color(0xFF25252E)
-val CardElevated = Color(0xFF2E2E3A)
-val BorderSubtle = Color(0xFF343442)
+val BgDark = Color(0xFF101014)
+val SurfaceDark = Color(0xFF17171D)
+val CardDark = Color(0xFF1F1F27)
+val CardElevated = Color(0xFF282832)
+val BorderSubtle = Color(0xFF2F2F3B)
 
 val PurplePrimary = Color(0xFFB897FF)
 val PurpleDim = Color(0xFF3D2E6B)

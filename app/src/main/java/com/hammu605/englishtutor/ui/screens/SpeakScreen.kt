@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -96,6 +98,8 @@ fun SpeakScreen(
     val scope = rememberCoroutineScope()
     var isCallMode by remember(initialCallMode) { mutableStateOf(initialCallMode) }
     var autoHandsFree by remember { mutableStateOf(appState.settings.alwaysOnMicInCall) }
+    var isMuted by remember { mutableStateOf(false) }
+    var callSeconds by remember { mutableIntStateOf(0) }
     var inputText by remember { mutableStateOf("") }
     var turnIndex by remember(selectedScenario.id) { mutableIntStateOf(0) }
     var isThinking by remember { mutableStateOf(false) }
@@ -118,11 +122,22 @@ fun SpeakScreen(
             ChatMessage(
                 id = 1L,
                 isUser = false,
-                text = selectedScenario.opener
+                text = SmartTutorEngine.pickScenarioOpener(selectedScenario)
             )
         )
     }
     val listState = rememberLazyListState()
+
+    // Live call timer
+    LaunchedEffect(isCallMode) {
+        if (isCallMode) {
+            callSeconds = 0
+            while (true) {
+                delay(1000L)
+                callSeconds++
+            }
+        }
+    }
 
     // Ensure call audio, barge-in & proximity lock are cleaned up when leaving Call Mode or screen
     DisposableEffect(isCallMode) {
@@ -157,6 +172,7 @@ fun SpeakScreen(
     }
 
     fun startMicListen() {
+        if (isMuted) return
         if (onRequestMicPermission()) {
             wasInterrupted = false
             speechHelper.startListening(
@@ -362,126 +378,125 @@ fun SpeakScreen(
         Spacer(Modifier.height(8.dp))
 
         if (isCallMode) {
-            // Real Phone-Call Style Voice Call View (Earpiece + Proximity + Hands-free)
             val lastTutor = messages.lastOrNull { !it.isUser }?.text ?: selectedScenario.opener
-            val lastFeedback = messages.lastOrNull { it.isUser }?.feedback
+            val mm = callSeconds / 60
+            val ss = callSeconds % 60
+            val timerText = "%02d:%02d".format(mm, ss)
+
+            LaunchedEffect(isCallMode, selectedScenario.id) {
+                if (isCallMode && !isMuted && !isListening && !isSpeaking && !isThinking && autoHandsFree) {
+                    delay(350L)
+                    if (isCallMode && !isMuted && !isListening && !isSpeaking && !isThinking) startMicListen()
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = buildString {
-                            append(if (isEarpieceMode) "EARPIECE CALL • Hold to ear" else "SPEAKER CALL")
-                            if (!primarySpeakerName.isNullOrBlank()) append(" • $primarySpeakerName")
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (isEarpieceMode) MintAccent else AmberAccent
+                        text = if (!primarySpeakerName.isNullOrBlank()) "${selectedScenario.title} • $primarySpeakerName" else selectedScenario.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary
                     )
-                    Text(
-                        text = when {
-                            wasInterrupted && isListening -> "Interrupted! Listening..."
-                            isListening -> "Listening to you..."
-                            isThinking -> "Replying fast..."
-                            isSpeaking && isBargeInArmed -> "Speaking (speak anytime to interrupt)"
-                            isSpeaking -> "Tutor is speaking..."
-                            else -> "Tap mic to start talking"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (isListening) MintAccent else PurplePrimary
-                    )
-                    if (lastLatencyMs != null) {
-                        Text(
-                            text = "Last reply: ${lastLatencyMs}ms" + if (appState.settings.fastCallReplies) " • Fast Mode" else "",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary
-                        )
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    GlowingTutorOrb(isListening = isListening, isSpeaking = isSpeaking) {
-                        Text(selectedScenario.emoji, fontSize = 42.sp)
-                    }
-                    AudioWaveformBars(
-                        isActive = isListening || isSpeaking,
-                        rmsLevel = if (isListening) rmsLevel else 0.6f,
-                        barColor = if (isListening) MintAccent else PurplePrimary,
-                        barCount = 13,
-                        maxHeight = 38.dp
-                    )
-                    if (partialText.isNotBlank()) {
-                        Text("“$partialText”", color = MintAccent, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = CardDark),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("Tutor:", style = MaterialTheme.typography.labelMedium, color = PurplePrimary)
-                            Text(lastTutor, style = MaterialTheme.typography.bodyLarge, maxLines = 3)
-                            if (lastFeedback != null) {
-                                Text(
-                                    "Feedback (${lastFeedback.score}%): ${lastFeedback.tip}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MintAccent,
-                                    maxLines = 2
-                                )
-                            }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(timerText, style = MaterialTheme.typography.labelLarge, color = MintAccent)
+                        Text("•", color = TextSecondary)
+                        Text(if (isEarpieceMode) "Earpiece" else "Speaker", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                        if (lastLatencyMs != null) {
+                            Text("•", color = TextSecondary)
+                            Text("${lastLatencyMs}ms", style = MaterialTheme.typography.labelMedium, color = PurplePrimary)
                         }
                     }
+                    Text(
+                        text = when {
+                            isMuted -> "Muted"
+                            wasInterrupted && isListening -> "Listening"
+                            isListening -> "Listening"
+                            isThinking -> "Thinking…"
+                            isSpeaking && isBargeInArmed -> "Speaking"
+                            isSpeaking -> "Speaking"
+                            else -> "Ready"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isListening) MintAccent else if (isMuted) AmberAccent else PurplePrimary
+                    )
+                }
 
-                    // Phone Call Control Row: Ear/Speaker | Mic | Replay | End Call
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    GlowingTutorOrb(isListening = isListening, isSpeaking = isSpeaking, size = 170.dp) {
+                        Text(selectedScenario.emoji, fontSize = 48.sp)
+                    }
+                    AudioWaveformBars(
+                        isActive = (isListening || isSpeaking) && !isMuted,
+                        rmsLevel = if (isListening) rmsLevel else 0.55f,
+                        barColor = if (isListening) MintAccent else PurplePrimary,
+                        barCount = 13,
+                        maxHeight = 36.dp
+                    )
+                    Text(
+                        text = if (partialText.isNotBlank()) partialText else lastTutor,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (partialText.isNotBlank()) MintAccent else TextPrimary,
+                        maxLines = 3
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             IconButton(
                                 onClick = {
                                     val next = !isEarpieceMode
                                     callAudioManager.setEarpieceMode(next)
-                                    onNotify(if (next) "Earpiece ON (screen auto-dims near ear)" else "Speaker ON")
                                 },
                                 modifier = Modifier
-                                    .size(52.dp)
+                                    .size(56.dp)
                                     .background(if (isEarpieceMode) MintDim else CardElevated, CircleShape)
                             ) {
                                 Icon(
                                     if (isEarpieceMode) Icons.Default.Hearing else Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = "Audio Route",
+                                    contentDescription = "Audio",
                                     tint = if (isEarpieceMode) MintAccent else TextPrimary
                                 )
                             }
                             Text(if (isEarpieceMode) "Ear" else "Speaker", style = MaterialTheme.typography.labelMedium)
                         }
 
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             IconButton(
-                                onClick = { toggleMic() },
+                                onClick = {
+                                    isMuted = !isMuted
+                                    if (isMuted) {
+                                        speechHelper.stopListening()
+                                        speechHelper.stopBargeInMonitor()
+                                    } else {
+                                        startMicListen()
+                                    }
+                                },
                                 modifier = Modifier
-                                    .size(68.dp)
-                                    .background(if (isListening) CoralAccent else MintAccent, CircleShape)
+                                    .size(64.dp)
+                                    .background(if (isMuted) AmberAccent else if (isListening) MintAccent else CardElevated, CircleShape)
                             ) {
                                 Icon(
-                                    if (isListening) Icons.Default.Stop else Icons.Default.Mic,
-                                    contentDescription = "Talk",
-                                    tint = Color(0xFF0A1F18),
-                                    modifier = Modifier.size(32.dp)
+                                    if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                                    contentDescription = "Mic",
+                                    tint = if (isMuted || isListening) Color(0xFF121216) else TextPrimary,
+                                    modifier = Modifier.size(28.dp)
                                 )
                             }
-                            Text(if (isListening) "Stop" else "Talk", style = MaterialTheme.typography.labelMedium)
+                            Text(if (isMuted) "Muted" else "Mic", style = MaterialTheme.typography.labelMedium)
                         }
 
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             IconButton(
                                 onClick = {
                                     speechHelper.speak(
@@ -492,15 +507,15 @@ fun SpeakScreen(
                                     )
                                 },
                                 modifier = Modifier
-                                    .size(52.dp)
+                                    .size(56.dp)
                                     .background(CardElevated, CircleShape)
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Replay", tint = TextPrimary)
+                                Icon(Icons.Default.Replay, contentDescription = "Replay", tint = TextPrimary)
                             }
                             Text("Replay", style = MaterialTheme.typography.labelMedium)
                         }
 
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             IconButton(
                                 onClick = {
                                     speechHelper.stopBargeInMonitor()
@@ -510,30 +525,14 @@ fun SpeakScreen(
                                     isCallMode = false
                                 },
                                 modifier = Modifier
-                                    .size(52.dp)
+                                    .size(56.dp)
                                     .background(CoralAccent, CircleShape)
                             ) {
-                                Icon(Icons.Default.CallEnd, contentDescription = "End Call", tint = Color.White)
+                                Icon(Icons.Default.CallEnd, contentDescription = "End", tint = Color.White)
                             }
                             Text("End", style = MaterialTheme.typography.labelMedium, color = CoralAccent)
                         }
                     }
-
-                    // Hands-free toggle chip
-                    FilterChip(
-                        selected = autoHandsFree,
-                        onClick = { autoHandsFree = !autoHandsFree },
-                        label = {
-                            Text(
-                                if (autoHandsFree) "Hands-free auto-listen: ON" else "Hands-free auto-listen: OFF",
-                                fontSize = 12.sp
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PurpleDim,
-                            selectedLabelColor = PurplePrimary
-                        )
-                    )
                 }
             }
         } else {

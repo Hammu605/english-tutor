@@ -155,6 +155,7 @@ data class AppSettings(
     val alwaysOnMicInCall: Boolean = true,
     val bargeInEnabled: Boolean = true,
     val fastCallReplies: Boolean = true,
+    val humanizerEnabled: Boolean = true,
     val micLanguage: String = "en-IN",
     val ignoreNoiseInCall: Boolean = true,
     val askBeforeOtherSpeaker: Boolean = true,

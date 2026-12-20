@@ -1,5 +1,6 @@
 package com.hammu605.englishtutor.data
 
+import com.hammu605.englishtutor.util.Humanizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -9,8 +10,31 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.LinkedList
+import kotlin.random.Random
 
 object SmartTutorEngine {
+
+    private val recentOfflineReplies = LinkedList<String>()
+
+    private fun pickFresh(options: List<String>): String {
+        if (options.isEmpty()) return "Tell me a bit more about that."
+        val unused = options.filter { it !in recentOfflineReplies }
+        val pool = if (unused.isNotEmpty()) unused else options
+        val chosen = pool[Random.nextInt(pool.size)]
+        recentOfflineReplies.addLast(chosen)
+        while (recentOfflineReplies.size > 12) recentOfflineReplies.removeFirst()
+        return chosen
+    }
+
+    fun pickScenarioOpener(scenario: SpeakingScenario): String {
+        val extras = listOf(
+            scenario.opener,
+            "Hey, ready for ${scenario.title.lowercase()}? Jump right in whenever you're set.",
+            "Hi! Let's jump into ${scenario.title.lowercase()}. How would you start?"
+        )
+        return pickFresh(extras)
+    }
 
     private val commonFixes = listOf(
         Regex("\\bi didn't went\\b", RegexOption.IGNORE_CASE) to Triple("I didn't go", "Use base verb after 'didn't'.", "'didn't' ke baad hamesha verb ki 1st form aati hai."),
@@ -227,24 +251,25 @@ object SmartTutorEngine {
 
     suspend fun testAiConnection(settings: AppSettings): Pair<Boolean, String> {
         if (settings.aiProvider == AiProvider.OFFLINE) {
-            return true to "Offline Smart Tutor is active (no API key needed)."
+            return true to "Offline Smart Tutor ready."
         }
         if (settings.apiKey.isBlank()) {
-            return false to "Please enter your ${settings.aiProvider.label} API key."
+            return false to "Enter your ${settings.aiProvider.label} API key first."
         }
         val start = System.currentTimeMillis()
         val (reply, err) = callRawCloudPromptDetailed(
-            prompt = "Reply with just: OK",
+            prompt = "Reply with OK",
             settings = settings,
-            fastMode = true,
-            maxOutputTokens = 16
+            fastMode = false, // skip aggressive thinkingConfig on test so any Gemini 2.x/3.x model succeeds cleanly
+            maxOutputTokens = 64,
+            readTimeoutMs = 20000
         )
         val ms = System.currentTimeMillis() - start
         return if (!reply.isNullOrBlank()) {
             val modelLabel = settings.customAiModel.ifBlank {
                 defaultModelsFor(settings.aiProvider).firstOrNull() ?: "default"
             }
-            true to "Connected! ${settings.aiProvider.label} ($modelLabel) • ${ms}ms"
+            true to "Connected • $modelLabel (${ms}ms)"
         } else {
             false to (err ?: "Connection failed.")
         }
@@ -281,42 +306,115 @@ object SmartTutorEngine {
         speakerName: String? = null
     ): String {
         val lower = userText.lowercase().trim()
-        val prefix = if (!speakerName.isNullOrBlank() && turnIndex % 2 == 0) "$speakerName, " else ""
-        val scenarioTurn = scenario.tutorTurns.getOrElse(turnIndex % scenario.tutorTurns.size) {
-            "That's a thoughtful point! Could you tell me a little more?"
+        val who = if (!speakerName.isNullOrBlank() && Random.nextBoolean()) "$speakerName, " else ""
+
+        val topicPool: List<String>? = when {
+            lower.contains("how are you") || lower.contains("how's it going") -> listOf(
+                "Doing great, thanks! How's your day treating you so far?",
+                "Pretty good on my end. Anything fun planned for today?",
+                "All good here! Tell me one thing that happened today."
+            )
+            lower.contains("cricket") || lower.contains("football") || lower.contains("match") || lower.contains("game") -> listOf(
+                "Nice, do you play often or mostly watch matches?",
+                "Fun! Who's your favorite player to watch?",
+                "That sounds fun. Did you catch a good game recently?"
+            )
+            lower.contains("code") || lower.contains("coding") || lower.contains("app") || lower.contains("developer") || lower.contains("programming") -> listOf(
+                "Cool! What are you building right now?",
+                "Nice, what's the trickiest bug you solved this week?",
+                "Tech talks are great practice. Explain your project in one simple line."
+            )
+            lower.contains("college") || lower.contains("school") || lower.contains("exam") || lower.contains("class") || lower.contains("study") -> listOf(
+                "How are classes going this week?",
+                "What's one subject you actually enjoy studying?",
+                "Got any exams or projects coming up soon?"
+            )
+            lower.contains("tired") || lower.contains("exhausted") || lower.contains("sleep") || lower.contains("busy") -> listOf(
+                "Sounds like a full day. What usually helps you switch off and relax?",
+                "Fair enough, rest matters. Did you sleep late last night?",
+                "Long day, huh? Do you prefer quiet time or talking to friends when you're tired?"
+            )
+            lower.contains("happy") || lower.contains("excited") || lower.contains("good") && lower.contains("feel") -> listOf(
+                "Good to hear! What sparked that good mood?",
+                "Nice energy. Tell me the best part of it.",
+                "Always fun to hear good news. What happened?"
+            )
+            lower.contains("food") || lower.contains("eat") || lower.contains("dinner") || lower.contains("lunch") || lower.contains("coffee") || lower.contains("tea") || lower.contains("chai") -> listOf(
+                "Now I'm curious. Are you cooking at home or ordering out?",
+                "Good choice. What's your go-to comfort food?",
+                "Classic. Are you a morning coffee person or tea all day?"
+            )
+            lower.contains("movie") || lower.contains("series") || lower.contains("netflix") || lower.contains("music") || lower.contains("song") -> listOf(
+                "Oh nice, would you actually recommend it to a friend?",
+                "What kind of vibe do you like most, thriller, comedy, or drama?",
+                "Who's on your playlist lately?"
+            )
+            lower.contains("travel") || lower.contains("trip") || lower.contains("flight") || lower.contains("hotel") || lower.contains("city") || lower.contains("delhi") || lower.contains("mumbai") -> listOf(
+                "Where's the next place on your bucket list?",
+                "Do you like packed sightseeing trips or slow chill vacations?",
+                "What's one trip you'll always remember?"
+            )
+            lower.contains("job") || lower.contains("interview") || lower.contains("work") || lower.contains("office") || lower.contains("salary") || lower.contains("boss") -> listOf(
+                "Got it. What part of your work do you enjoy the most?",
+                "If an interviewer asked about your biggest win, what would you pick?",
+                "How do you usually handle tight deadlines?"
+            )
+            lower.contains("friend") || lower.contains("family") || lower.contains("brother") || lower.contains("sister") || lower.contains("mom") || lower.contains("dad") -> listOf(
+                "Nice. How often do you get to hang out with them?",
+                "Sounds warm. What do you guys usually do together?",
+                "Tell me a quick funny memory with them."
+            )
+            lower.contains("gym") || lower.contains("workout") || lower.contains("run") || lower.contains("walk") -> listOf(
+                "Good habit. Morning workouts or evening sessions?",
+                "Nice discipline. What keeps you going on lazy days?",
+                "Do you train solo or with a friend?"
+            )
+            lower.contains("fever") || lower.contains("headache") || lower.contains("pain") || lower.contains("sick") || lower.contains("doctor") -> listOf(
+                "Take care. When did it start?",
+                "Hope you feel better soon. Have you taken any rest or medicine?",
+                "Make sure to drink enough water. Is it getting better today?"
+            )
+            lower.contains("weekend") || lower.contains("sunday") || lower.contains("saturday") || lower.contains("tomorrow") -> listOf(
+                "Any solid plans, or are you keeping it relaxed?",
+                "If you had zero chores tomorrow, how would you spend it?",
+                "Going out anywhere or staying in?"
+            )
+            lower.contains("thank") -> listOf(
+                "Anytime! What should we talk about next?",
+                "Of course. Ready to keep going?",
+                "No problem at all. Tell me what's on your mind."
+            )
+            lower.contains("bye") || lower.contains("see you") -> listOf(
+                "Good chatting with you. Catch you next time!",
+                "Take care and keep practicing. See you soon!",
+                "Nice session today. Talk later!"
+            )
+            lower.startsWith("hi") || lower == "hello" || lower.startsWith("hey") -> listOf(
+                "Hey! Good to hear you. What's new today?",
+                "Hi there! How's everything going?",
+                "Hey! Pick any topic, or want me to throw a question at you?"
+            )
+            lower.contains("english") || lower.contains("practice") || lower.contains("learn") || lower.contains("fluent") -> listOf(
+                "What's the hardest part of speaking English for you, finding words or grammar?",
+                "Try describing your morning in two sentences without stopping.",
+                "Pick one new word you heard recently and try using it in a sentence."
+            )
+            else -> null
         }
 
-        return when {
-            lower.contains("?") && (lower.contains("how are you") || lower.contains("how's it going")) ->
-                "I'm doing great, ${speakerName ?: "friend"}! Thanks for asking. $scenarioTurn"
-            lower.contains("?") && (lower.contains("what do you") || lower.contains("can you") || lower.contains("could you")) ->
-                "Of course! That's a great polite question. Let's keep going—$scenarioTurn"
-            lower.contains("tired") || lower.contains("exhausted") || lower.contains("stressed") || lower.contains("busy") ->
-                "It sounds like you've had a long day${if (!speakerName.isNullOrBlank()) ", $speakerName" else ""}! Make sure to get some rest. How do you usually unwind?"
-            lower.contains("happy") || lower.contains("excited") || lower.contains("great") || lower.contains("awesome") ->
-                "I love that positive energy! What made you feel that way today?"
-            lower.contains("sorry") || lower.contains("apologize") ->
-                "No worries at all! Mistakes are part of learning. Let's try the next part: $scenarioTurn"
-            lower.contains("thank") ->
-                "You're very welcome! Keep up this polite tone. $scenarioTurn"
-            lower.contains("salary") || lower.contains("job") || lower.contains("interview") || lower.contains("work") || lower.contains("office") ->
-                "${prefix}nice work using career vocabulary! In an interview, giving a quick example really shines. $scenarioTurn"
-            lower.contains("food") || lower.contains("coffee") || lower.contains("water") || lower.contains("menu") || lower.contains("order") ->
-                "Sounds delicious! Using 'Could I have...' makes requests sound super natural. $scenarioTurn"
-            lower.contains("flight") || lower.contains("passport") || lower.contains("hotel") || lower.contains("bag") || lower.contains("travel") ->
-                "Great travel phrase! Clear short sentences work best at airports and hotels. $scenarioTurn"
-            lower.contains("movie") || lower.contains("music") || lower.contains("game") || lower.contains("cricket") || lower.contains("hobby") ->
-                "Oh nice, I'd love to hear more about that! What do you enjoy most about it?"
-            lower.contains("fever") || lower.contains("headache") || lower.contains("pain") || lower.contains("sick") || lower.contains("doctor") ->
-                "Oh, take care of yourself! Explaining symptoms clearly is really helpful. Have you been feeling this since yesterday?"
-            lower.contains("hello") || lower == "hi" || lower.startsWith("hi ") || lower.startsWith("hey") ->
-                "Hi ${speakerName ?: "there"}! Great to hear from you. $scenarioTurn"
-            lower.contains("bye") || lower.contains("see you") ->
-                "It was awesome practicing with you today${if (!speakerName.isNullOrBlank()) ", $speakerName" else ""}! See you next time!"
-            lower.contains("understand") || lower.contains("repeat") || lower.contains("slower") ->
-                "Sure! Let me say it more simply: $scenarioTurn"
-            else -> if (prefix.isNotEmpty()) "$prefix${scenarioTurn.replaceFirstChar { it.lowercaseChar() }}" else scenarioTurn
-        }
+        val fallbackFresh = listOf(
+            "Got it. What made you think of that?",
+            "Fair point. How would you explain that to someone who's never tried it?",
+            "Interesting. What happened next?",
+            "I see. Would you do it the same way again?",
+            "Makes sense. Quick challenge: tell me that with one extra detail.",
+            "True. If you could change one thing about it, what would it be?",
+            "Nice. What's your honest opinion on it?"
+        )
+
+        val scenarioPool = scenario.tutorTurns + fallbackFresh
+        val raw = pickFresh(topicPool ?: scenarioPool)
+        return if (who.isNotEmpty() && !raw.startsWith(who)) "$who${raw.replaceFirstChar { it.lowercaseChar() }}" else raw
     }
 
     suspend fun rewriteTone(
@@ -335,7 +433,7 @@ object SmartTutorEngine {
                 ToneMode.TRANSLATE -> "Translate this Hindi/Hinglish or rough text into natural fluent English. Return only the English text:\n$trimmed"
             }
             val result = callRawCloudPrompt(prompt, settings)
-            if (!result.isNullOrBlank()) return result.trim()
+            if (!result.isNullOrBlank()) return Humanizer.clean(result, settings.humanizerEnabled)
         }
 
         return rewriteOffline(trimmed, mode)
@@ -404,18 +502,20 @@ object SmartTutorEngine {
         }
         val nameNote = if (!speakerName.isNullOrBlank()) "Caller name: $speakerName." else ""
         val prompt = buildString {
-            append("You are on a LIVE phone call practicing spoken English as \"${scenario.role}\" (${scenario.title}). $nameNote ")
-            append("Reply in 1 short natural spoken sentence (max 22 words). NO markdown, NO quotes, NO JSON, NO lists, NO tips. ")
+            append("Role: \"${scenario.role}\" (${scenario.title}) on a live English practice phone call. $nameNote ")
+            append("Reply in 1 short natural spoken sentence (max 20 words). No markdown, quotes, JSON, or lists. ")
+            if (settings.humanizerEnabled) append(Humanizer.PROMPT_GUIDE)
             if (historyLines.isNotBlank()) {
-                append("\nRecent call:\n$historyLines\n")
+                append("\nRecent:\n$historyLines\n")
             }
-            append("User: $userText\nYou:")
+            append("\nUser: $userText\nYou:")
         }
         val (raw, _) = callRawCloudPromptDetailed(
             prompt = prompt,
             settings = settings,
             fastMode = true,
-            maxOutputTokens = 72
+            maxOutputTokens = 68,
+            readTimeoutMs = 10000
         )
         val reply = raw
             ?.replace(Regex("[\"*#`]"), "")
@@ -424,6 +524,7 @@ object SmartTutorEngine {
             ?.firstOrNull { it.isNotBlank() }
             ?.removePrefix("You:")
             ?.trim()
+            ?.let { Humanizer.clean(it, settings.humanizerEnabled) }
             ?.take(220)
         return if (!reply.isNullOrBlank()) reply to offlineFeedback else null
     }
@@ -451,7 +552,7 @@ object SmartTutorEngine {
         return try {
             val jsonStr = raw.substringAfter("{").substringBeforeLast("}").let { "{$it}" }
             val obj = JSONObject(jsonStr)
-            obj.getString("reply") to GrammarFeedback(
+            obj.getString("reply").let { Humanizer.clean(it, settings.humanizerEnabled) } to GrammarFeedback(
                 correctedText = obj.optString("corrected", userText),
                 tip = obj.optString("tip", "Keep practicing!"),
                 hinglishHint = if (settings.showHinglishHints) obj.optString("hinglishHint", "") else "",
@@ -482,59 +583,67 @@ object SmartTutorEngine {
         apiKey: String,
         prompt: String,
         maxOutputTokens: Int,
-        thinkingConfig: JSONObject?
+        thinkingConfig: JSONObject?,
+        readTimeoutMs: Int = 12000
     ): Triple<Int, String?, String?> {
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${apiKey.trim()}")
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 8000
-            readTimeout = 12000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Connection", "keep-alive")
-        }
-        val genConfig = JSONObject()
-            .put("maxOutputTokens", maxOutputTokens)
-            .put("temperature", 0.6)
-        if (thinkingConfig != null) {
-            genConfig.put("thinkingConfig", thinkingConfig)
-        }
-        val body = JSONObject()
-            .put(
-                "contents",
-                JSONArray().put(
-                    JSONObject().put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", prompt))
+        var conn: HttpURLConnection? = null
+        return try {
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${apiKey.trim()}")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 10000
+                readTimeout = readTimeoutMs
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            val genConfig = JSONObject()
+                .put("maxOutputTokens", maxOutputTokens)
+                .put("temperature", 0.7)
+            if (thinkingConfig != null) {
+                genConfig.put("thinkingConfig", thinkingConfig)
+            }
+            val body = JSONObject()
+                .put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", prompt))
+                        )
                     )
                 )
-            )
-            .put("generationConfig", genConfig)
+                .put("generationConfig", genConfig)
 
-        OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-        val code = conn.responseCode
-        return if (code in 200..299) {
-            val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
-            val parts = JSONObject(resp).getJSONArray("candidates")
-                .getJSONObject(0)
-                .getJSONObject("content")
-                .getJSONArray("parts")
-            // Skip any thought parts if the model still returned them
-            var answer: String? = null
-            for (i in 0 until parts.length()) {
-                val p = parts.optJSONObject(i) ?: continue
-                if (!p.optBoolean("thought", false)) {
-                    val t = p.optString("text")
-                    if (t.isNotBlank()) {
-                        answer = t
-                        break
+            OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
+                val parts = JSONObject(resp).getJSONArray("candidates")
+                    .getJSONObject(0)
+                    .getJSONObject("content")
+                    .getJSONArray("parts")
+                var answer: String? = null
+                for (i in 0 until parts.length()) {
+                    val p = parts.optJSONObject(i) ?: continue
+                    if (!p.optBoolean("thought", false)) {
+                        val t = p.optString("text")
+                        if (t.isNotBlank()) {
+                            answer = t
+                            break
+                        }
                     }
                 }
+                Triple(code, answer ?: parts.getJSONObject(0).optString("text"), null)
+            } else {
+                val err = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(220)
+                Triple(code, null, "Gemini HTTP $code: ${err.ifBlank { conn.responseMessage ?: "Error" }}")
             }
-            Triple(code, answer ?: parts.getJSONObject(0).optString("text"), null)
-        } else {
-            val err = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(220)
-            Triple(code, null, "Gemini HTTP $code: ${err.ifBlank { conn.responseMessage ?: "Error" }}")
+        } catch (e: java.net.SocketTimeoutException) {
+            Triple(-1, null, "Timed out after ${readTimeoutMs / 1000}s — try gemini-2.5-flash or gemini-2.5-flash-lite")
+        } catch (e: Exception) {
+            Triple(-2, null, "Network error: ${e.message ?: "Unable to connect"}")
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
         }
     }
 
@@ -542,7 +651,8 @@ object SmartTutorEngine {
         prompt: String,
         settings: AppSettings,
         fastMode: Boolean = false,
-        maxOutputTokens: Int = 180
+        maxOutputTokens: Int = 180,
+        readTimeoutMs: Int = 12000
     ): Pair<String?, String?> = withContext(Dispatchers.IO) {
         try {
             when (settings.aiProvider) {
@@ -554,24 +664,22 @@ object SmartTutorEngine {
                         apiKey = settings.apiKey,
                         prompt = prompt,
                         maxOutputTokens = maxOutputTokens,
-                        thinkingConfig = thinking
+                        thinkingConfig = thinking,
+                        readTimeoutMs = readTimeoutMs
                     )
                     if (code in 200..299 && !text.isNullOrBlank()) {
                         text to null
-                    } else if (code == 400 && thinking != null) {
-                        // Retry cleanly if a specific model variant rejects thinkingConfig (e.g. minimal vs budget)
-                        val altThinking = if (thinking.has("thinkingLevel")) {
-                            JSONObject().put("thinkingBudget", 0).put("includeThoughts", false)
-                        } else {
-                            JSONObject().put("thinkingLevel", "MINIMAL")
-                        }
-                        val (code2, text2, _) = callGeminiOnce(model, settings.apiKey, prompt, maxOutputTokens, altThinking)
-                        if (code2 in 200..299 && !text2.isNullOrBlank()) {
-                            text2 to null
-                        } else {
-                            val (code3, text3, err3) = callGeminiOnce(model, settings.apiKey, prompt, maxOutputTokens, null)
-                            if (code3 in 200..299) text3 to null else null to (err3 ?: err)
-                        }
+                    } else if ((code == 400 || code == -1) && thinking != null) {
+                        // Retry cleanly without thinkingConfig if model variant rejects or stalls on it
+                        val (code2, text2, err2) = callGeminiOnce(
+                            model = model,
+                            apiKey = settings.apiKey,
+                            prompt = prompt,
+                            maxOutputTokens = maxOutputTokens,
+                            thinkingConfig = null,
+                            readTimeoutMs = maxOf(readTimeoutMs, 15000)
+                        )
+                        if (code2 in 200..299 && !text2.isNullOrBlank()) text2 to null else null to (err2 ?: err)
                     } else {
                         null to err
                     }
@@ -591,35 +699,39 @@ object SmartTutorEngine {
                             else -> "gpt-4o-mini"
                         }
                     }
-                    val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = 8000
-                        readTimeout = 12000
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json")
-                        setRequestProperty("Connection", "keep-alive")
-                        setRequestProperty("Authorization", "Bearer ${settings.apiKey.trim()}")
-                    }
-                    val body = JSONObject()
-                        .put("model", model)
-                        .put("max_tokens", maxOutputTokens)
-                        .put("temperature", 0.6)
-                        .put(
-                            "messages",
-                            JSONArray().put(JSONObject().put("role", "user").put("content", prompt))
-                        )
-                    OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                    val code = conn.responseCode
-                    if (code in 200..299) {
-                        val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
-                        val text = JSONObject(resp).getJSONArray("choices")
-                            .getJSONObject(0)
-                            .getJSONObject("message")
-                            .getString("content")
-                        text to null
-                    } else {
-                        val err = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(200)
-                        null to "${settings.aiProvider.label} HTTP $code: ${err.ifBlank { conn.responseMessage ?: "Error" }}"
+                    var conn: HttpURLConnection? = null
+                    try {
+                        conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            connectTimeout = 10000
+                            readTimeout = readTimeoutMs
+                            doOutput = true
+                            setRequestProperty("Content-Type", "application/json")
+                            setRequestProperty("Authorization", "Bearer ${settings.apiKey.trim()}")
+                        }
+                        val body = JSONObject()
+                            .put("model", model)
+                            .put("max_tokens", maxOutputTokens)
+                            .put("temperature", 0.7)
+                            .put(
+                                "messages",
+                                JSONArray().put(JSONObject().put("role", "user").put("content", prompt))
+                            )
+                        OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+                        val code = conn.responseCode
+                        if (code in 200..299) {
+                            val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
+                            val text = JSONObject(resp).getJSONArray("choices")
+                                .getJSONObject(0)
+                                .getJSONObject("message")
+                                .getString("content")
+                            text to null
+                        } else {
+                            val err = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(200)
+                            null to "${settings.aiProvider.label} HTTP $code: ${err.ifBlank { conn.responseMessage ?: "Error" }}"
+                        }
+                    } finally {
+                        try { conn?.disconnect() } catch (_: Exception) {}
                     }
                 }
                 AiProvider.OFFLINE -> null to null

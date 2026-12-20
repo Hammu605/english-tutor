@@ -173,6 +173,7 @@ class AppState(context: Context) {
             alwaysOnMicInCall = prefs.getBoolean("always_on_mic", true),
             bargeInEnabled = prefs.getBoolean("barge_in_enabled", true),
             fastCallReplies = prefs.getBoolean("fast_call_replies", true),
+            humanizerEnabled = prefs.getBoolean("humanizer_enabled", true),
             micLanguage = prefs.getString("mic_language", "en-IN") ?: "en-IN",
             ignoreNoiseInCall = prefs.getBoolean("ignore_noise", true),
             askBeforeOtherSpeaker = prefs.getBoolean("ask_other_speaker", true),
@@ -198,6 +199,7 @@ class AppState(context: Context) {
             .putBoolean("always_on_mic", newSettings.alwaysOnMicInCall)
             .putBoolean("barge_in_enabled", newSettings.bargeInEnabled)
             .putBoolean("fast_call_replies", newSettings.fastCallReplies)
+            .putBoolean("humanizer_enabled", newSettings.humanizerEnabled)
             .putString("mic_language", newSettings.micLanguage)
             .putBoolean("ignore_noise", newSettings.ignoreNoiseInCall)
             .putBoolean("ask_other_speaker", newSettings.askBeforeOtherSpeaker)

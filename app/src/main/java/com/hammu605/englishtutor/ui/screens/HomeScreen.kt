@@ -154,18 +154,18 @@ fun HomeScreen(
                         }
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "LIVE AI VOICE TUTOR",
+                            text = "Voice Practice",
                             style = MaterialTheme.typography.labelLarge,
                             color = MintAccent
                         )
                     }
                     Text(
-                        text = "Start a speaking call & get instant grammar feedback",
+                        text = "Practice speaking naturally",
                         style = MaterialTheme.typography.titleLarge,
                         color = TextPrimary
                     )
                     Text(
-                        text = "Speak naturally using your mic. Works offline & with optional Gemini/OpenAI.",
+                        text = "Start a live call or jump into quick dictation.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
@@ -251,9 +251,9 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Check your CEFR Level", style = MaterialTheme.typography.titleMedium)
+                        Text("Level Test", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Quick 5-question test • Earn +25 XP & +10 Gems",
+                            "5 quick questions",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }

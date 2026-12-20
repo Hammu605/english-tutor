@@ -21,12 +21,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -54,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -80,6 +86,15 @@ import com.hammu605.englishtutor.util.SpeechHelper
 import com.hammu605.englishtutor.util.VoicePrintManager
 import kotlinx.coroutines.launch
 
+private enum class SettingsPage(val title: String) {
+    HUB("Settings"),
+    AI_API("AI Chat API"),
+    VOICE_API("Voice & Audio"),
+    CALL_MIC("Call & Mic"),
+    PROFILES("Voice Profiles"),
+    GENERAL("General")
+}
+
 @Composable
 fun SettingsScreen(
     appState: AppState,
@@ -89,6 +104,7 @@ fun SettingsScreen(
     onNotify: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    var page by remember { mutableStateOf(SettingsPage.HUB) }
 
     var provider by remember { mutableStateOf(appState.settings.aiProvider) }
     var apiKey by remember { mutableStateOf(appState.settings.apiKey) }
@@ -113,13 +129,13 @@ fun SettingsScreen(
     var alwaysOnMic by remember { mutableStateOf(appState.settings.alwaysOnMicInCall) }
     var bargeInEnabled by remember { mutableStateOf(appState.settings.bargeInEnabled) }
     var fastCallReplies by remember { mutableStateOf(appState.settings.fastCallReplies) }
+    var humanizerEnabled by remember { mutableStateOf(appState.settings.humanizerEnabled) }
     var micLanguage by remember { mutableStateOf(appState.settings.micLanguage.ifBlank { "en-IN" }) }
     var ignoreNoise by remember { mutableStateOf(appState.settings.ignoreNoiseInCall) }
     var askOtherSpeaker by remember { mutableStateOf(appState.settings.askBeforeOtherSpeaker) }
     var hinglish by remember { mutableStateOf(appState.settings.showHinglishHints) }
     var speed by remember { mutableFloatStateOf(appState.settings.voiceSpeed) }
 
-    // Voice profile enrollment state (5-6 samples)
     var profileName by remember { mutableStateOf("") }
     var isRecordingSample by remember { mutableStateOf(false) }
     var enrollStatus by remember { mutableStateOf("") }
@@ -141,6 +157,7 @@ fun SettingsScreen(
         alwaysOnMicInCall = alwaysOnMic,
         bargeInEnabled = bargeInEnabled,
         fastCallReplies = fastCallReplies,
+        humanizerEnabled = humanizerEnabled,
         micLanguage = micLanguage,
         ignoreNoiseInCall = ignoreNoise,
         askBeforeOtherSpeaker = askOtherSpeaker,
@@ -148,12 +165,17 @@ fun SettingsScreen(
         voiceSpeed = speed
     )
 
+    fun saveAll() {
+        appState.updateSettings(buildCurrentSettings())
+        onNotify("Saved")
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(BgDark)
     ) {
-        // Full-page Top App Bar
+        // Minimal Native Top Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -163,231 +185,435 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = { if (page == SettingsPage.HUB) onBack() else page = SettingsPage.HUB }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                 }
-                Column {
-                    Text("Settings & APIs", style = MaterialTheme.typography.titleLarge)
-                    Text("Full-page control for AI, Voice & Profiles", style = MaterialTheme.typography.labelMedium)
-                }
+                Text(page.title, style = MaterialTheme.typography.titleLarge)
             }
-            Button(
-                onClick = {
-                    appState.updateSettings(buildCurrentSettings())
-                    onNotify("All settings saved!")
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                Text("Save", fontWeight = FontWeight.Bold)
+            if (page != SettingsPage.HUB) {
+                Button(
+                    onClick = { saveAll() },
+                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Text("Save", fontWeight = FontWeight.Bold)
+                }
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Live Connection Status Card
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = CardDark),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
+        when (page) {
+            SettingsPage.HUB -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Connection Status", style = MaterialTheme.typography.titleMedium)
-                        StatusRow(
-                            label = "AI Chat (${provider.label})",
-                            ok = if (provider == AiProvider.OFFLINE) true else aiTestOk,
-                            detail = if (provider == AiProvider.OFFLINE) "Offline Smart Tutor Active" else aiTestStatus
-                        )
-                        StatusRow(
-                            label = "Voice (${voiceProvider.label})",
-                            ok = if (voiceProvider == VoiceProvider.ANDROID_TTS) true else voiceTestOk,
-                            detail = if (voiceProvider == VoiceProvider.ANDROID_TTS) "Android built-in TTS ready" else voiceTestStatus
-                        )
-                    }
-                }
-            }
-
-            // 1. AI Chat Provider Section (with Model Chips + Load Models + Test AI)
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = CardDark),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("1. AI Chat Provider (Gemini / OpenAI / Groq)", style = MaterialTheme.typography.titleMedium, color = PurplePrimary)
-                        AiProvider.entries.forEach { p ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        provider = p
-                                        loadedAiModels = emptyList()
-                                    }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(selected = provider == p, onClick = {
-                                    provider = p
-                                    loadedAiModels = emptyList()
-                                })
-                                Text(p.label, style = MaterialTheme.typography.bodyLarge)
-                            }
-                        }
-
-                        if (provider != AiProvider.OFFLINE) {
-                            OutlinedTextField(
-                                value = apiKey,
-                                onValueChange = { apiKey = it },
-                                label = { Text("${provider.label} API Key") },
-                                placeholder = { Text(if (provider == AiProvider.GEMINI) "Paste Google AI Studio key..." else "Paste API key...") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            if (provider == AiProvider.CUSTOM) {
-                                OutlinedTextField(
-                                    value = customAiUrl,
-                                    onValueChange = { customAiUrl = it },
-                                    label = { Text("Custom Endpoint URL") },
-                                    placeholder = { Text("https://api.example.com/v1/chat/completions") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StatusRow(
+                                    label = if (provider == AiProvider.OFFLINE) "AI • Offline" else "AI • ${provider.label}",
+                                    ok = if (provider == AiProvider.OFFLINE) true else aiTestOk,
+                                    detail = if (provider == AiProvider.OFFLINE) "Smart varied offline mode" else aiTestStatus
+                                )
+                                StatusRow(
+                                    label = "Voice • ${voiceProvider.label}",
+                                    ok = if (voiceProvider == VoiceProvider.ANDROID_TTS) true else voiceTestOk,
+                                    detail = if (voiceProvider == VoiceProvider.ANDROID_TTS) "Built-in TTS" else voiceTestStatus
                                 )
                             }
+                        }
+                    }
 
-                            val chipModels = (loadedAiModels + SmartTutorEngine.defaultModelsFor(provider)).distinct()
-                            if (chipModels.isNotEmpty()) {
-                                Text("Choose Model (tap chip):", style = MaterialTheme.typography.labelMedium, color = MintAccent)
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    items(chipModels) { m ->
-                                        FilterChip(
-                                            selected = customAiModel.ifBlank { chipModels.first() } == m,
-                                            onClick = { customAiModel = m },
-                                            label = { Text(m, fontSize = 11.sp) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = PurpleDim,
-                                                selectedLabelColor = PurplePrimary
-                                            )
-                                        )
+                    item {
+                        SettingsHubRow(
+                            icon = Icons.Default.Key,
+                            tint = PurplePrimary,
+                            title = "AI Chat API",
+                            subtitle = if (provider == AiProvider.OFFLINE) "Offline mode" else "${provider.label} • ${customAiModel.ifBlank { "default" }}"
+                        ) { page = SettingsPage.AI_API }
+                    }
+                    item {
+                        SettingsHubRow(
+                            icon = Icons.Default.GraphicEq,
+                            tint = MintAccent,
+                            title = "Voice & Audio",
+                            subtitle = if (voiceProvider == VoiceProvider.FISH_AUDIO) "Fish Audio • $voiceModel" else voiceProvider.label
+                        ) { page = SettingsPage.VOICE_API }
+                    }
+                    item {
+                        SettingsHubRow(
+                            icon = Icons.Default.Call,
+                            tint = AmberAccent,
+                            title = "Call & Mic",
+                            subtitle = "$micLanguage • Barge-in ${if (bargeInEnabled) "ON" else "OFF"}"
+                        ) { page = SettingsPage.CALL_MIC }
+                    }
+                    item {
+                        SettingsHubRow(
+                            icon = Icons.Default.Person,
+                            tint = Color(0xFF60A5FA),
+                            title = "Voice Profiles",
+                            subtitle = "${appState.voiceProfiles.size} saved"
+                        ) { page = SettingsPage.PROFILES }
+                    }
+                    item {
+                        SettingsHubRow(
+                            icon = Icons.Default.Tune,
+                            tint = TextSecondary,
+                            title = "General",
+                            subtitle = "Humanizer ${if (humanizerEnabled) "ON" else "OFF"} • v2.0.0"
+                        ) { page = SettingsPage.GENERAL }
+                    }
+                }
+            }
+
+            SettingsPage.AI_API -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AiProvider.entries.forEach { p ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                provider = p
+                                                loadedAiModels = emptyList()
+                                            }
+                                            .padding(vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(selected = provider == p, onClick = {
+                                            provider = p
+                                            loadedAiModels = emptyList()
+                                        })
+                                        Text(p.label, style = MaterialTheme.typography.bodyLarge)
                                     }
                                 }
                             }
+                        }
+                    }
 
-                            OutlinedTextField(
-                                value = customAiModel,
-                                onValueChange = { customAiModel = it },
-                                label = { Text("Model Name") },
-                                placeholder = { Text(SmartTutorEngine.defaultModelsFor(provider).firstOrNull() ?: "model-name") },
-                                singleLine = true,
+                    if (provider != AiProvider.OFFLINE) {
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = CardDark),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                Button(
-                                    onClick = {
-                                        isLoadingAiModels = true
-                                        aiTestStatus = "Loading models..."
-                                        scope.launch {
-                                            val res = SmartTutorEngine.fetchAvailableModels(provider, apiKey, customAiUrl)
-                                            isLoadingAiModels = false
-                                            res.onSuccess { list ->
-                                                loadedAiModels = list
-                                                if (customAiModel.isBlank() && list.isNotEmpty()) customAiModel = list.first()
-                                                aiTestStatus = "Loaded ${list.size} live models! Tap one above."
-                                            }.onFailure { err ->
-                                                aiTestStatus = "Load models failed: ${err.message}"
-                                                aiTestOk = false
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedTextField(
+                                        value = apiKey,
+                                        onValueChange = { apiKey = it },
+                                        label = { Text("API Key") },
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    if (provider == AiProvider.CUSTOM) {
+                                        OutlinedTextField(
+                                            value = customAiUrl,
+                                            onValueChange = { customAiUrl = it },
+                                            label = { Text("Endpoint URL") },
+                                            placeholder = { Text("https://api.example.com/v1/chat/completions") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    val chipModels = (loadedAiModels + SmartTutorEngine.defaultModelsFor(provider)).distinct()
+                                    if (chipModels.isNotEmpty()) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            items(chipModels) { m ->
+                                                FilterChip(
+                                                    selected = customAiModel.ifBlank { chipModels.first() } == m,
+                                                    onClick = { customAiModel = m },
+                                                    label = { Text(m, fontSize = 11.sp) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = PurpleDim,
+                                                        selectedLabelColor = PurplePrimary
+                                                    )
+                                                )
                                             }
                                         }
-                                    },
-                                    enabled = !isLoadingAiModels,
-                                    colors = ButtonDefaults.buttonColors(containerColor = CardElevated, contentColor = TextPrimary),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(if (isLoadingAiModels) "Loading..." else "Load Models", fontSize = 12.sp)
-                                }
-
-                                Button(
-                                    onClick = {
-                                        aiTestStatus = "Testing connection..."
-                                        val s = buildCurrentSettings()
-                                        appState.updateSettings(s)
-                                        scope.launch {
-                                            val (ok, msg) = SmartTutorEngine.testAiConnection(s)
-                                            aiTestOk = ok
-                                            aiTestStatus = msg
-                                            appState.updateAiStatus(ok, msg)
+                                    }
+                                    OutlinedTextField(
+                                        value = customAiModel,
+                                        onValueChange = { customAiModel = it },
+                                        label = { Text("Model Name") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Button(
+                                            onClick = {
+                                                isLoadingAiModels = true
+                                                aiTestStatus = "Loading models..."
+                                                scope.launch {
+                                                    val res = SmartTutorEngine.fetchAvailableModels(provider, apiKey, customAiUrl)
+                                                    isLoadingAiModels = false
+                                                    res.onSuccess { list ->
+                                                        loadedAiModels = list
+                                                        if (customAiModel.isBlank() && list.isNotEmpty()) customAiModel = list.first()
+                                                        aiTestStatus = "${list.size} models loaded"
+                                                    }.onFailure { err ->
+                                                        aiTestStatus = "${err.message}"
+                                                        aiTestOk = false
+                                                    }
+                                                }
+                                            },
+                                            enabled = !isLoadingAiModels,
+                                            colors = ButtonDefaults.buttonColors(containerColor = CardElevated, contentColor = TextPrimary),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(if (isLoadingAiModels) "Loading…" else "Load Models", fontSize = 12.sp)
                                         }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Test AI API", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Button(
+                                            onClick = {
+                                                aiTestStatus = "Testing…"
+                                                val s = buildCurrentSettings()
+                                                appState.updateSettings(s)
+                                                scope.launch {
+                                                    val (ok, msg) = SmartTutorEngine.testAiConnection(s)
+                                                    aiTestOk = ok
+                                                    aiTestStatus = msg
+                                                    appState.updateAiStatus(ok, msg)
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Test API", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        }
+                                    }
+                                    Text(
+                                        aiTestStatus,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (aiTestOk) MintAccent else AmberAccent
+                                    )
                                 }
                             }
-
-                            Text(
-                                aiTestStatus,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (aiTestOk) MintAccent else AmberAccent
-                            )
                         }
                     }
                 }
             }
 
-            // 2. Voice / Audio AI Provider Section
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = CardDark),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
+            SettingsPage.VOICE_API -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("2. Voice / Audio AI (Fish Audio & more)", style = MaterialTheme.typography.titleMedium, color = MintAccent)
-                        VoiceProvider.entries.forEach { vp ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { voiceProvider = vp }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(selected = voiceProvider == vp, onClick = { voiceProvider = vp })
-                                Column {
-                                    Text(vp.label, style = MaterialTheme.typography.bodyLarge)
-                                    Text(vp.hint, style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                VoiceProvider.entries.forEach { vp ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { voiceProvider = vp }
+                                            .padding(vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(selected = voiceProvider == vp, onClick = { voiceProvider = vp })
+                                        Text(vp.label, style = MaterialTheme.typography.bodyLarge)
+                                    }
                                 }
                             }
                         }
+                    }
 
-                        if (voiceProvider != VoiceProvider.ANDROID_TTS) {
-                            OutlinedTextField(
-                                value = voiceApiKey,
-                                onValueChange = { voiceApiKey = it },
-                                label = { Text("${voiceProvider.label} API Key") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
+                    if (voiceProvider != VoiceProvider.ANDROID_TTS) {
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = CardDark),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
-                            )
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedTextField(
+                                        value = voiceApiKey,
+                                        onValueChange = { voiceApiKey = it },
+                                        label = { Text("API Key") },
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    if (voiceProvider == VoiceProvider.FISH_AUDIO) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            items(fishFreeModels) { m ->
+                                                FilterChip(
+                                                    selected = voiceModel == m,
+                                                    onClick = { voiceModel = m },
+                                                    label = { Text(m, fontSize = 11.sp) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = MintDim,
+                                                        selectedLabelColor = MintAccent
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        OutlinedTextField(
+                                            value = voiceModel,
+                                            onValueChange = { voiceModel = it },
+                                            label = { Text("Model") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Button(
+                                                onClick = {
+                                                    isLoadingVoices = true
+                                                    voiceTestStatus = "Loading voices…"
+                                                    scope.launch {
+                                                        val res = speechHelper.fetchFishAudioVoices(voiceApiKey)
+                                                        isLoadingVoices = false
+                                                        res.onSuccess { list ->
+                                                            fishVoices = list
+                                                            voiceTestStatus = "${list.size} voices loaded"
+                                                        }.onFailure { err ->
+                                                            voiceTestStatus = "${err.message}"
+                                                            voiceTestOk = false
+                                                        }
+                                                    }
+                                                },
+                                                enabled = !isLoadingVoices,
+                                                colors = ButtonDefaults.buttonColors(containerColor = CardElevated, contentColor = TextPrimary),
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Text(if (isLoadingVoices) "Loading…" else "Load Voices", fontSize = 12.sp)
+                                            }
+                                            Text(voiceName, style = MaterialTheme.typography.labelMedium, color = MintAccent, maxLines = 1)
+                                        }
+                                        if (fishVoices.isNotEmpty()) {
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                items(fishVoices) { preset ->
+                                                    FilterChip(
+                                                        selected = voiceId == preset.id,
+                                                        onClick = {
+                                                            voiceId = preset.id
+                                                            voiceName = preset.title
+                                                        },
+                                                        label = { Text(preset.title.take(18), fontSize = 11.sp) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (voiceProvider == VoiceProvider.CUSTOM_TTS) {
+                                        OutlinedTextField(
+                                            value = customVoiceUrl,
+                                            onValueChange = { customVoiceUrl = it },
+                                            label = { Text("TTS Endpoint URL") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = voiceId,
+                                        onValueChange = {
+                                            voiceId = it
+                                            if (it.isBlank()) voiceName = "Default Voice"
+                                        },
+                                        label = { Text("Voice ID (optional)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Button(
+                                        onClick = {
+                                            voiceTestStatus = "Testing…"
+                                            val s = buildCurrentSettings()
+                                            appState.updateSettings(s)
+                                            speechHelper.testVoice(s) { ok, msg ->
+                                                voiceTestOk = ok
+                                                voiceTestStatus = msg
+                                                appState.updateVoiceStatus(ok, msg)
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = MintAccent),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Test Voice", color = Color(0xFF0A1F18), fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(
+                                        voiceTestStatus,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (voiceTestOk) MintAccent else AmberAccent
+                                    )
+                                }
+                            }
+                        }
+                    }
 
-                            if (voiceProvider == VoiceProvider.FISH_AUDIO) {
-                                Text("Fish Audio Free & Pro Models:", style = MaterialTheme.typography.labelMedium, color = MintAccent)
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    items(fishFreeModels) { m ->
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text("Speech Speed: ${"%.1f".format(speed)}x", style = MaterialTheme.typography.bodyLarge)
+                                Slider(value = speed, onValueChange = { speed = it }, valueRange = 0.7f..1.3f)
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsPage.CALL_MIC -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ToggleRow("Fast short replies", fastCallReplies) { fastCallReplies = it }
+                                ToggleRow("Interrupt while speaking", bargeInEnabled) { bargeInEnabled = it }
+                                ToggleRow("Always-on mic", alwaysOnMic) { alwaysOnMic = it }
+                                ToggleRow("Ignore background noise", ignoreNoise) { ignoreNoise = it }
+                                ToggleRow("Ask before other speaker", askOtherSpeaker) { askOtherSpeaker = it }
+                            }
+                        }
+                    }
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Mic Language", style = MaterialTheme.typography.titleMedium)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(listOf("en-IN" to "Indian English", "en-US" to "US English", "hi-IN" to "Hindi / Hinglish")) { (code, label) ->
                                         FilterChip(
-                                            selected = voiceModel == m,
-                                            onClick = { voiceModel = m },
-                                            label = { Text(m, fontSize = 11.sp) },
+                                            selected = micLanguage == code,
+                                            onClick = { micLanguage = code },
+                                            label = { Text(label, fontSize = 12.sp) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = MintDim,
                                                 selectedLabelColor = MintAccent
@@ -395,222 +621,118 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsPage.PROFILES -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Add Voice Profile", style = MaterialTheme.typography.titleMedium)
                                 OutlinedTextField(
-                                    value = voiceModel,
-                                    onValueChange = { voiceModel = it },
-                                    label = { Text("Fish Model Header") },
+                                    value = profileName,
+                                    onValueChange = { profileName = it },
+                                    label = { Text("Name") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
-
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     Button(
                                         onClick = {
-                                            isLoadingVoices = true
-                                            voiceTestStatus = "Loading voices..."
+                                            if (profileName.isBlank()) {
+                                                enrollStatus = "Enter a name first."
+                                                return@Button
+                                            }
+                                            if (!onRequestMicPermission()) return@Button
+                                            isRecordingSample = true
+                                            enrollStatus = "Speak for 2 seconds…"
                                             scope.launch {
-                                                val res = speechHelper.fetchFishAudioVoices(voiceApiKey)
-                                                isLoadingVoices = false
-                                                res.onSuccess { list ->
-                                                    fishVoices = list
-                                                    voiceTestStatus = "Loaded ${list.size} voices! Tap one below."
+                                                val res = VoicePrintManager.recordVoiceSample()
+                                                isRecordingSample = false
+                                                res.onSuccess { sample ->
+                                                    recordedSamples.add(sample)
+                                                    enrollStatus = "Sample ${recordedSamples.size}/6 saved"
                                                 }.onFailure { err ->
-                                                    voiceTestStatus = "Load error: ${err.message}"
-                                                    voiceTestOk = false
+                                                    enrollStatus = "${err.message}"
                                                 }
                                             }
                                         },
-                                        enabled = !isLoadingVoices,
-                                        colors = ButtonDefaults.buttonColors(containerColor = CardElevated, contentColor = TextPrimary),
-                                        shape = RoundedCornerShape(10.dp)
+                                        enabled = !isRecordingSample && recordedSamples.size < 6,
+                                        colors = ButtonDefaults.buttonColors(containerColor = MintDim, contentColor = MintAccent),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        Text(if (isLoadingVoices) "Loading..." else "Load Voices", fontSize = 12.sp)
+                                        Icon(Icons.Default.Mic, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (isRecordingSample) "Recording…" else "Record (${recordedSamples.size}/6)", fontSize = 12.sp)
                                     }
-                                    Text("Voice: $voiceName", style = MaterialTheme.typography.labelMedium, color = PurplePrimary, maxLines = 1)
-                                }
-
-                                if (fishVoices.isNotEmpty()) {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        items(fishVoices) { preset ->
-                                            FilterChip(
-                                                selected = voiceId == preset.id,
-                                                onClick = {
-                                                    voiceId = preset.id
-                                                    voiceName = preset.title
-                                                },
-                                                label = { Text(preset.title.take(18), fontSize = 11.sp) }
+                                    Button(
+                                        onClick = {
+                                            val avg = VoicePrintManager.averageFeatures(recordedSamples)
+                                            val profile = VoiceProfile(
+                                                id = "vp_${System.currentTimeMillis()}",
+                                                name = profileName.trim(),
+                                                sampleCount = recordedSamples.size,
+                                                features = avg,
+                                                isPrimary = appState.voiceProfiles.isEmpty()
                                             )
-                                        }
+                                            appState.saveVoiceProfile(profile)
+                                            enrollStatus = "Saved ${profile.name}"
+                                            recordedSamples.clear()
+                                            profileName = ""
+                                        },
+                                        enabled = recordedSamples.size >= 2 && profileName.isNotBlank(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Save", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     }
                                 }
+                                if (enrollStatus.isNotBlank()) {
+                                    Text(enrollStatus, style = MaterialTheme.typography.labelMedium, color = MintAccent)
+                                }
                             }
-
-                            if (voiceProvider == VoiceProvider.CUSTOM_TTS) {
-                                OutlinedTextField(
-                                    value = customVoiceUrl,
-                                    onValueChange = { customVoiceUrl = it },
-                                    label = { Text("Custom TTS Endpoint URL") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-
-                            OutlinedTextField(
-                                value = voiceId,
-                                onValueChange = {
-                                    voiceId = it
-                                    if (it.isBlank()) voiceName = "Default Voice"
-                                },
-                                label = { Text("Voice / Reference ID (optional)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Button(
-                                onClick = {
-                                    voiceTestStatus = "Testing voice API..."
-                                    val s = buildCurrentSettings()
-                                    appState.updateSettings(s)
-                                    speechHelper.testVoice(s) { ok, msg ->
-                                        voiceTestOk = ok
-                                        voiceTestStatus = msg
-                                        appState.updateVoiceStatus(ok, msg)
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = MintAccent),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Test Voice API", color = Color(0xFF0A1F18), fontWeight = FontWeight.Bold)
-                            }
-                            Text(
-                                voiceTestStatus,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (voiceTestOk) MintAccent else AmberAccent
-                            )
                         }
                     }
-                }
-            }
 
-            // 3. Voice Profiles (5-6 samples for Speaker Recognition)
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = CardDark),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("3. Voice Profiles (Speaker Recognition)", style = MaterialTheme.typography.titleMedium, color = AmberAccent)
-                        Text(
-                            "Record 5–6 short voice samples (2 sec each) so the tutor recognizes you by name and detects if someone else is speaking nearby.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-
-                        OutlinedTextField(
-                            value = profileName,
-                            onValueChange = { profileName = it },
-                            label = { Text("Person's Name (e.g. Harman)") },
-                            singleLine = true,
+                    items(appState.voiceProfiles, key = { it.id }) { vp ->
+                        Surface(
+                            color = CardDark,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            Button(
-                                onClick = {
-                                    if (profileName.isBlank()) {
-                                        enrollStatus = "Enter a name first."
-                                        return@Button
-                                    }
-                                    if (!onRequestMicPermission()) return@Button
-                                    isRecordingSample = true
-                                    enrollStatus = "Speak naturally for 2 seconds..."
-                                    scope.launch {
-                                        val res = VoicePrintManager.recordVoiceSample()
-                                        isRecordingSample = false
-                                        res.onSuccess { sample ->
-                                            recordedSamples.add(sample)
-                                            enrollStatus = "Captured sample ${recordedSamples.size}/6!"
-                                        }.onFailure { err ->
-                                            enrollStatus = "Error: ${err.message}"
-                                        }
-                                    }
-                                },
-                                enabled = !isRecordingSample && recordedSamples.size < 6,
-                                colors = ButtonDefaults.buttonColors(containerColor = MintDim, contentColor = MintAccent),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(Icons.Default.Mic, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isRecordingSample) "Recording..." else "Sample (${recordedSamples.size}/6)", fontSize = 12.sp)
-                            }
-
-                            Button(
-                                onClick = {
-                                    if (profileName.isBlank() || recordedSamples.size < 2) {
-                                        enrollStatus = "Record at least 2 samples (5–6 recommended)."
-                                        return@Button
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Default.Person, null, tint = if (vp.isPrimary) AmberAccent else PurplePrimary)
+                                    Column {
+                                        Text(if (vp.isPrimary) "${vp.name} (Primary)" else vp.name, style = MaterialTheme.typography.titleMedium)
+                                        Text("${vp.sampleCount} samples", style = MaterialTheme.typography.labelMedium)
                                     }
-                                    val avg = VoicePrintManager.averageFeatures(recordedSamples)
-                                    val profile = VoiceProfile(
-                                        id = "vp_${System.currentTimeMillis()}",
-                                        name = profileName.trim(),
-                                        sampleCount = recordedSamples.size,
-                                        features = avg,
-                                        isPrimary = appState.voiceProfiles.isEmpty()
-                                    )
-                                    appState.saveVoiceProfile(profile)
-                                    enrollStatus = "Saved '${profile.name}' with ${profile.sampleCount} samples!"
-                                    recordedSamples.clear()
-                                    profileName = ""
-                                },
-                                enabled = recordedSamples.size >= 2 && profileName.isNotBlank(),
-                                colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Save Profile", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        if (enrollStatus.isNotBlank()) {
-                            Text(enrollStatus, style = MaterialTheme.typography.labelMedium, color = MintAccent)
-                        }
-
-                        appState.voiceProfiles.forEach { vp ->
-                            Surface(
-                                color = CardElevated,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Icon(Icons.Default.Person, null, tint = if (vp.isPrimary) AmberAccent else PurplePrimary)
-                                        Column {
-                                            Text(
-                                                if (vp.isPrimary) "${vp.name} (Primary Caller)" else vp.name,
-                                                style = MaterialTheme.typography.titleMedium
-                                            )
-                                            Text("${vp.sampleCount} voice samples saved", style = MaterialTheme.typography.labelMedium)
+                                }
+                                Row {
+                                    if (!vp.isPrimary) {
+                                        IconButton(onClick = { appState.setPrimaryProfile(vp.id) }) {
+                                            Icon(Icons.Default.Star, contentDescription = "Primary", tint = AmberAccent)
                                         }
                                     }
-                                    Row {
-                                        if (!vp.isPrimary) {
-                                            IconButton(onClick = { appState.setPrimaryProfile(vp.id) }) {
-                                                Icon(Icons.Default.Star, contentDescription = "Set Primary", tint = AmberAccent)
-                                            }
-                                        }
-                                        IconButton(onClick = { appState.deleteVoiceProfile(vp.id) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = CoralAccent)
-                                        }
+                                    IconButton(onClick = { appState.deleteVoiceProfile(vp.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = CoralAccent)
                                     }
                                 }
                             }
@@ -619,73 +741,97 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Call & Smart Listening Preferences
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = CardDark),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
+            SettingsPage.GENERAL -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("4. Call & Smart Listening", style = MaterialTheme.typography.titleMedium)
-                        ToggleRow("Fast short replies (low thinking)", fastCallReplies) { fastCallReplies = it }
-                        ToggleRow("Interrupt AI while speaking (Barge-in)", bargeInEnabled) { bargeInEnabled = it }
-                        ToggleRow("Always-on mic during calls", alwaysOnMic) { alwaysOnMic = it }
-                        ToggleRow("Ignore background noise (rare check-in)", ignoreNoise) { ignoreNoise = it }
-                        ToggleRow("Ask before answering another speaker", askOtherSpeaker) { askOtherSpeaker = it }
-                        ToggleRow("Show Hinglish tips", hinglish) { hinglish = it }
-                        Spacer(Modifier.height(4.dp))
-                        Text("Mic Recognition Language:", style = MaterialTheme.typography.labelLarge, color = MintAccent)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(listOf("en-IN" to "Indian English", "en-US" to "US English", "hi-IN" to "Hindi / Hinglish")) { (code, label) ->
-                                FilterChip(
-                                    selected = micLanguage == code,
-                                    onClick = { micLanguage = code },
-                                    label = { Text(label, fontSize = 11.sp) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MintDim,
-                                        selectedLabelColor = MintAccent
-                                    )
-                                )
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ToggleRow("Humanizer (natural replies)", humanizerEnabled) { humanizerEnabled = it }
+                                ToggleRow("Hinglish tips", hinglish) { hinglish = it }
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text("Tutor Voice Speed: ${"%.1f".format(speed)}x", style = MaterialTheme.typography.bodyLarge)
-                        Slider(value = speed, onValueChange = { speed = it }, valueRange = 0.7f..1.3f)
-                        TextButton(onClick = {
-                            appState.resetProgress()
-                            onNotify("Progress reset.")
-                        }) {
-                            Text("Reset Local Progress", color = CoralAccent)
+                    }
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("English Tutor v2.0.0", style = MaterialTheme.typography.titleMedium)
+                                Text("Same-key signing active — future updates install directly over this app.", style = MaterialTheme.typography.bodyMedium)
+                                Spacer(Modifier.height(4.dp))
+                                TextButton(onClick = {
+                                    appState.resetProgress()
+                                    onNotify("Progress reset")
+                                }) {
+                                    Text("Reset progress", color = CoralAccent)
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
 
-            item { Spacer(Modifier.height(18.dp)) }
+@Composable
+private fun SettingsHubRow(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = CardDark),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(tint.copy(alpha = 0.14f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextSecondary)
         }
     }
 }
 
 @Composable
 private fun StatusRow(label: String, ok: Boolean, detail: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            modifier = Modifier
-                .size(26.dp)
-                .background(if (ok) MintDim else Color(0xFF432028), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                if (ok) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
-                null,
-                tint = if (ok) MintAccent else CoralAccent,
-                modifier = Modifier.size(16.dp)
-            )
-        }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(
+            if (ok) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+            null,
+            tint = if (ok) MintAccent else CoralAccent,
+            modifier = Modifier.size(18.dp)
+        )
         Column {
             Text(label, style = MaterialTheme.typography.labelLarge, color = TextPrimary)
-            Text(detail, style = MaterialTheme.typography.labelMedium, color = if (ok) MintAccent else AmberAccent, maxLines = 2)
+            Text(detail, style = MaterialTheme.typography.labelMedium, color = if (ok) MintAccent else AmberAccent, maxLines = 1)
         }
     }
 }
