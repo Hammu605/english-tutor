@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Card
@@ -82,6 +83,7 @@ import com.hammu605.englishtutor.ui.theme.TextPrimary
 import com.hammu605.englishtutor.ui.theme.TextSecondary
 import com.hammu605.englishtutor.util.CallAudioManager
 import com.hammu605.englishtutor.util.SpeechHelper
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -132,13 +134,7 @@ fun SpeakScreen(
     val isEarpieceMode by callAudioManager.isEarpieceMode.collectAsState()
 
     val messages = remember(selectedScenario.id) {
-        mutableStateListOf(
-            ChatMessage(
-                id = 1L,
-                isUser = false,
-                text = SmartTutorEngine.pickScenarioOpener(selectedScenario)
-            )
-        )
+        appState.getChatMessages(selectedScenario)
     }
     val listState = rememberLazyListState()
 
@@ -284,9 +280,10 @@ fun SpeakScreen(
 
             if (appState.settings.autoLearnVoices && lastTurnRms.isNotEmpty()) {
                 val sig = VoiceAutoLearner.extractTurnSignature(lastTurnRms, lastTurnDurationMs, wordCount)
+                val speechGender = VoiceAutoLearner.inferGenderFromSpeech(text)
                 lastTurnRms = emptyList()
                 if (sig != null) {
-                    when (val match = appState.recordAutoVoiceSample(sig)) {
+                    when (val match = appState.recordAutoVoiceSample(sig, speechGender)) {
                         is VoiceAutoLearner.TurnMatch.Known -> {
                             activeProfileId = match.profile.id
                             activeProfileAutoNamed = match.profile.isAutoNamed
@@ -297,6 +294,7 @@ fun SpeakScreen(
                             activeProfileId = match.profile.id
                             activeProfileAutoNamed = true
                             activeSpeakerName = match.profile.name
+                            activeCallerGender = match.profile.gender
                             if (appState.settings.askBeforeOtherSpeaker && pendingUnknownProfileId == null && !tutorAskedName) {
                                 pendingUnknownProfileId = match.profile.id
                                 askUnknownNow = true
@@ -310,18 +308,22 @@ fun SpeakScreen(
             // 2. Rename profile whenever user states their name (even a bare 1-2 word reply after tutor asked!)
             val allowBareName = (pendingUnknownProfileId != null) || tutorAskedName
             val detectedName = VoiceAutoLearner.extractNameFromSpeech(text, allowBareReply = allowBareName)
+            val speechGender = VoiceAutoLearner.inferGenderFromSpeech(text)
             if (detectedName != null) {
                 val targetId = pendingUnknownProfileId ?: if (activeProfileAutoNamed) activeProfileId else null
                 if (targetId != null) {
-                    appState.renameVoiceProfile(targetId, detectedName)
+                    appState.renameVoiceProfile(targetId, detectedName, speechGender)
                     activeSpeakerName = detectedName
+                    if (speechGender != null) activeCallerGender = speechGender
                     pendingUnknownProfileId = null
                     askUnknownNow = false
                     onNotify("Saved voice as $detectedName")
                 }
             }
 
-            val historySnapshot = messages.dropLast(1).takeLast(4)
+            val historySnapshot = messages.dropLast(1).takeLast(10)
+            val summarySnapshot = appState.getChatSummary(selectedScenario.id)
+            val needLong = SmartTutorEngine.wantsLongReply(text)
             scope.launch {
                 val startAt = System.currentTimeMillis()
                 val (reply, feedback) = SmartTutorEngine.generateReply(
@@ -333,7 +335,8 @@ fun SpeakScreen(
                     callerGender = activeCallerGender,
                     askForUnknownName = askUnknownNow,
                     fastCallMode = isCallMode && appState.settings.fastCallReplies,
-                    recentHistory = historySnapshot
+                    recentHistory = historySnapshot,
+                    rollingSummary = summarySnapshot
                 )
                 lastLatencyMs = System.currentTimeMillis() - startAt
                 turnIndex++
@@ -341,21 +344,57 @@ fun SpeakScreen(
                 if (idx >= 0) {
                     messages[idx] = messages[idx].copy(feedback = feedback)
                 }
-                messages.add(ChatMessage(id = System.currentTimeMillis() + 1, isUser = false, text = reply))
+                val tutorMsgId = System.currentTimeMillis() + 1
+                messages.add(ChatMessage(id = tutorMsgId, isUser = false, text = reply))
+                appState.persistChatMessages(selectedScenario.id, messages)
                 appState.recordSpeakingTurn(
-                    wordCount = text.split(Regex("\\s+")).filter { it.isNotBlank() }.size,
+                    wordCount = wordCount,
                     grammarQuality = feedback.score
                 )
                 isThinking = false
+
+                // If user asked for a longer/detailed reply, fetch chunk 2 in background while chunk 1 plays!
+                val chunk2Deferred = if (needLong) {
+                    async {
+                        SmartTutorEngine.generateChunkedContinuation(
+                            userText = text,
+                            firstChunk = reply,
+                            scenario = selectedScenario,
+                            settings = appState.settings
+                        )
+                    }
+                } else null
+
                 speechHelper.speak(
                     text = reply,
                     settings = appState.settings,
                     earpieceMode = isCallMode && isEarpieceMode,
                     onError = { err -> onNotify(err) },
                     onDone = {
-                        if (isCallMode && autoHandsFree && !wasInterrupted) {
-                            scope.launch {
-                                delay(350L)
+                        scope.launch {
+                            val chunk2 = if (!wasInterrupted) chunk2Deferred?.await() else null
+                            if (!chunk2.isNullOrBlank() && !wasInterrupted) {
+                                val tIdx = messages.indexOfFirst { it.id == tutorMsgId }
+                                if (tIdx >= 0) {
+                                    messages[tIdx] = messages[tIdx].copy(text = "$reply $chunk2")
+                                    appState.persistChatMessages(selectedScenario.id, messages)
+                                }
+                                speechHelper.speak(
+                                    text = chunk2,
+                                    settings = appState.settings,
+                                    earpieceMode = isCallMode && isEarpieceMode,
+                                    onError = { err -> onNotify(err) },
+                                    onDone = {
+                                        if (isCallMode && autoHandsFree && !wasInterrupted) {
+                                            scope.launch {
+                                                delay(80L)
+                                                if (isCallMode && !isListening && !isSpeaking) startMicListen()
+                                            }
+                                        }
+                                    }
+                                )
+                            } else if (isCallMode && autoHandsFree && !wasInterrupted) {
+                                delay(80L)
                                 if (isCallMode && !isListening && !isSpeaking) {
                                     startMicListen()
                                 }
@@ -388,7 +427,16 @@ fun SpeakScreen(
                 Text("${selectedScenario.emoji} ${selectedScenario.title}", style = MaterialTheme.typography.titleLarge)
                 Text("Role: ${selectedScenario.role} • ${selectedScenario.goal}", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        appState.clearScenarioChat(selectedScenario)
+                        onNotify("Started fresh chat")
+                    },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = "New Chat", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                }
                 FilterChip(
                     selected = !isCallMode,
                     onClick = {

@@ -41,18 +41,42 @@ object VoiceAutoLearner {
         return listOf(avgRms, stdRms, peakRatio, wordsPerSec, activeRatio, dynamicRange)
     }
 
-    fun cosineSimilarity(a: List<Float>, b: List<Float>): Float {
+    /**
+     * Weighted L1 similarity (unlike cosine similarity, this preserves scale/energy differences
+     * so a softer/faster female voice does not falsely match a louder/slower male voice).
+     */
+    fun voiceSimilarity(a: List<Float>, b: List<Float>): Float {
         if (a.size != b.size || a.isEmpty()) return 0f
-        var dot = 0f
-        var nA = 0f
-        var nB = 0f
+        var absDiffSum = 0f
+        var maxDiff = 0f
         for (i in a.indices) {
-            dot += a[i] * b[i]
-            nA += a[i] * a[i]
-            nB += b[i] * b[i]
+            val d = kotlin.math.abs(a[i] - b[i])
+            absDiffSum += d
+            if (d > maxDiff) maxDiff = d
         }
-        val denom = sqrt(nA) * sqrt(nB)
-        return if (denom <= 1e-6f) 0f else (dot / denom).coerceIn(0f, 1f)
+        if (maxDiff > 0.30f) return 0f
+        val meanDiff = absDiffSum / a.size
+        return (1f - meanDiff * 1.4f).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Detects speaker gender from self-referential Hindi/Hinglish/English grammar cues.
+     */
+    fun inferGenderFromSpeech(text: String): String? {
+        val lower = text.lowercase()
+        val femaleCues = listOf(
+            "bol rahi", "kar rahi", "ja rahi", "aa rahi", "soch rahi", "seekh rahi",
+            "samajh gayi", "thak gayi", "main ladki", "i am a girl", "i'm a girl"
+        )
+        val maleCues = listOf(
+            "bol raha", "kar raha", "ja raha", "aa raha", "soch raha", "seekh raha",
+            "samajh gaya", "thak gaya", "main ladka", "i am a boy", "i'm a boy"
+        )
+        return when {
+            femaleCues.any { lower.contains(it) } -> "female"
+            maleCues.any { lower.contains(it) } -> "male"
+            else -> null
+        }
     }
 
     fun mergeSample(profile: VoiceProfile, newSample: List<Float>): VoiceProfile {

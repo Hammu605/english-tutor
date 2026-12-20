@@ -45,6 +45,14 @@ object SmartTutorEngine {
         }
     }
 
+    fun wantsLongReply(userText: String): Boolean {
+        val lower = userText.lowercase()
+        return listOf(
+            "detail", "explain more", "tell me more", "elaborate", "longer", "long reply",
+            "story", "paragraph", "lamba", "vistar", "poora batao", "pura batao", "samjhao"
+        ).any { lower.contains(it) }
+    }
+
     suspend fun generateReply(
         userText: String,
         scenario: SpeakingScenario,
@@ -54,16 +62,20 @@ object SmartTutorEngine {
         callerGender: String = "male",
         askForUnknownName: Boolean = false,
         fastCallMode: Boolean = false,
-        recentHistory: List<ChatMessage> = emptyList()
+        recentHistory: List<ChatMessage> = emptyList(),
+        rollingSummary: String = ""
     ): Pair<String, GrammarFeedback> {
         val hindiMode = settings.micLanguage.startsWith("hi", ignoreCase = true)
         val offlineFb = OfflineBrain.analyze(userText, settings.showHinglishHints)
 
         if (settings.aiProvider != AiProvider.OFFLINE && settings.apiKey.isNotBlank()) {
             val cloud = if (fastCallMode) {
-                callFastCall(userText, scenario, settings, speakerName, callerGender, askForUnknownName, hindiMode, recentHistory, offlineFb)
+                callFastCall(
+                    userText, scenario, settings, speakerName, callerGender,
+                    askForUnknownName, hindiMode, recentHistory, rollingSummary, offlineFb
+                )
             } else {
-                callStructuredChat(userText, scenario, settings, speakerName, callerGender, hindiMode)
+                callStructuredChat(userText, scenario, settings, speakerName, callerGender, hindiMode, recentHistory)
             }
             if (cloud != null) return cloud
         }
@@ -73,6 +85,34 @@ object SmartTutorEngine {
             else "$base By the way, I heard a new voice—who am I speaking with?"
         } else base
         return finalReply to offlineFb
+    }
+
+    /**
+     * Generates the second chunk of a longer reply in the background while chunk 1 is being spoken,
+     * keeping perceived latency near zero even for detailed explanations or stories.
+     */
+    suspend fun generateChunkedContinuation(
+        userText: String,
+        firstChunk: String,
+        scenario: SpeakingScenario,
+        settings: AppSettings
+    ): String? {
+        if (settings.aiProvider == AiProvider.OFFLINE || settings.apiKey.isBlank()) return null
+        val hindiMode = settings.micLanguage.startsWith("hi", ignoreCase = true)
+        val langRule = if (hindiMode) "Continue in natural Hindi/Hinglish + English." else "Continue in natural English."
+        val prompt = """
+            You are a close friend on a voice call (${scenario.title}).
+            User asked: "$userText"
+            You already started saying: "$firstChunk"
+            $langRule Add 3–4 more helpful, engaging sentences continuing seamlessly (no greeting, no repeating "$firstChunk"), and end with a friendly question.
+            ${if (settings.humanizerEnabled) Humanizer.PROMPT_GUIDE else ""}
+        """.trimIndent()
+        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 160, readTimeoutMs = 12000)
+        return raw
+            ?.replace(Regex("[\"*#`]"), "")
+            ?.trim()
+            ?.let { Humanizer.clean(it, settings.humanizerEnabled) }
+            ?.takeIf { it.length > 15 }
     }
 
     suspend fun rewriteTone(input: String, mode: ToneMode, settings: AppSettings): String {
@@ -114,23 +154,26 @@ object SmartTutorEngine {
         askForUnknownName: Boolean,
         hindiMode: Boolean,
         recentHistory: List<ChatMessage>,
+        rollingSummary: String,
         offlineFb: GrammarFeedback
     ): Pair<String, GrammarFeedback>? {
-        val hist = recentHistory.takeLast(4).joinToString("\n") {
+        val hist = recentHistory.takeLast(10).joinToString("\n") {
             if (it.isUser) "User: ${it.text.take(120)}" else "You: ${it.text.take(120)}"
         }
-        val langRule = if (hindiMode) "Respond naturally in Hindi/Hinglish mixed with simple English coaching." else "Respond in natural English."
-        val unknownRule = if (askForUnknownName) " Also casually ask in 1 short line who is speaking because this sounds like a new voice." else ""
+        val langRule = if (hindiMode) "Respond naturally in Hindi/Hinglish mixed with simple English coaching." else "Respond in warm, natural spoken English."
+        val unknownRule = if (askForUnknownName) " Also casually ask who is speaking because this sounds like a new voice." else ""
         val prompt = buildString {
-            append("Role: \"${scenario.role}\" (${scenario.title}) on a live voice call. ")
+            append("You are a close friend & English practice partner (${scenario.role} in ${scenario.title}) on a live call. ")
             if (!speakerName.isNullOrBlank()) append("Caller: $speakerName. ")
             append("${genderInstruction(settings.tutorGender, callerGender)} ")
-            append("$langRule Reply in 1 short spoken sentence (max 22 words).$unknownRule No markdown, JSON, or lists. ")
+            append("$langRule Use Reaction + Follow-up Hook: react warmly in 1 short line, then ask 1 engaging follow-up question or spark a fresh angle (20-30 words max). ")
+            append("Never repeat a question or phrase you already used in Recent.$unknownRule No markdown, JSON, or lists. ")
             if (settings.humanizerEnabled) append(Humanizer.PROMPT_GUIDE)
+            if (rollingSummary.isNotBlank()) append("\nMemory: $rollingSummary")
             if (hist.isNotBlank()) append("\nRecent:\n$hist")
             append("\nUser: $userText\nYou:")
         }
-        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 76, readTimeoutMs = 10000)
+        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 88, readTimeoutMs = 10000)
         val clean = raw
             ?.replace(Regex("[\"*#`]"), "")
             ?.lineSequence()
@@ -139,7 +182,7 @@ object SmartTutorEngine {
             ?.removePrefix("You:")
             ?.trim()
             ?.let { Humanizer.clean(it, settings.humanizerEnabled) }
-            ?.take(220)
+            ?.take(260)
         return if (!clean.isNullOrBlank()) clean to offlineFb else null
     }
 
@@ -149,14 +192,19 @@ object SmartTutorEngine {
         settings: AppSettings,
         speakerName: String?,
         callerGender: String,
-        hindiMode: Boolean
+        hindiMode: Boolean,
+        recentHistory: List<ChatMessage>
     ): Pair<String, GrammarFeedback>? {
-        val langRule = if (hindiMode) "Reply in simple Hindi/Hinglish + English coaching." else "Reply in natural English."
+        val hist = recentHistory.takeLast(8).joinToString("\n") {
+            if (it.isUser) "User: ${it.text.take(120)}" else "You: ${it.text.take(120)}"
+        }
+        val langRule = if (hindiMode) "Reply in simple Hindi/Hinglish + English coaching." else "Reply in natural English like a supportive friend."
         val prompt = """
             Role: "${scenario.role}" (${scenario.title}). ${speakerName?.let { "Caller: $it." } ?: ""} ${genderInstruction(settings.tutorGender, callerGender)} $langRule
-            User said: "$userText"
+            React naturally and end with an engaging follow-up question. Never repeat earlier questions.
+            ${if (hist.isNotBlank()) "Recent:\n$hist\n" else ""}User said: "$userText"
             Strict JSON only:
-            {"reply":"1-2 short natural sentences","corrected":"corrected sentence","tip":"brief tip","hinglishHint":"short Hinglish tip","score":88}
+            {"reply":"1-2 short natural sentences with a follow-up question","corrected":"corrected sentence","tip":"brief tip","hinglishHint":"short Hinglish tip","score":88}
         """.trimIndent()
         val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 220, readTimeoutMs = 12000)
         if (raw.isNullOrBlank()) return null

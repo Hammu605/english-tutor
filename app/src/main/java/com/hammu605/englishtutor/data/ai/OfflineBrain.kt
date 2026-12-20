@@ -79,7 +79,7 @@ object OfflineBrain {
         val pool = if (unused.isNotEmpty()) unused else options
         val chosen = pool[Random.nextInt(pool.size)]
         recentReplies.addLast(chosen)
-        while (recentReplies.size > 14) recentReplies.removeFirst()
+        while (recentReplies.size > 24) recentReplies.removeFirst()
         return chosen
     }
 
@@ -217,11 +217,16 @@ object OfflineBrain {
         }
 
         val generalPool = scenario.tutorTurns + listOf(
-            "Got it. What made you think of that?",
-            "Fair point. What happened next?",
-            "Interesting. Would you do it the same way again?",
-            "Makes sense. Tell me one more detail about that.",
-            "Nice. What's your honest take on it?"
+            "Got it! What made you think of that just now?",
+            "Fair point. How did you handle it?",
+            "Interesting! Would you do it the same way next time?",
+            "Makes sense. What's the funniest or trickiest part of that?",
+            "Nice. By the way, what are you planning to do right after this?",
+            "That's cool! Have you always been into that, or did you start recently?",
+            "True! If you could change one thing about your day today, what would it be?",
+            "I hear you. Tell me one more detail—what happened right after?",
+            "Good point! How do your friends usually react to that?",
+            "Sounds solid. Quick question—what's one goal you're excited about this week?"
         )
         val raw = pickFresh(topicPool ?: generalPool)
         return if (who.isNotEmpty() && !raw.startsWith(who)) "$who${raw.replaceFirstChar { it.lowercaseChar() }}" else raw

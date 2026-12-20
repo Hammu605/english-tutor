@@ -52,29 +52,31 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.3.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.4.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.3.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.4.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.3
-          path: English-Tutor-v2.2.0-test.3.apk
+          name: English-Tutor-v2.2.0-test.4
+          path: English-Tutor-v2.2.0-test.4.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.3
+      - name: Create GitHub Prerelease v2.2.0-test.4
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.3
-          name: "English Tutor v2.2.0-test.3 (testing)"
+          tag_name: v2.2.0-test.4
+          name: "English Tutor v2.2.0-test.4 (testing)"
           body: |
-            **Testing branch — Step 1 (`v2.2.0-test.3`)** — same permanent signing key, updates directly over `v2.2.0-test.2` (`main` untouched).
+            **Testing branch — Step 2 (`v2.2.0-test.4`)** — same permanent signing key, updates directly over `v2.2.0-test.3` (`main` untouched).
 
-            ### Step 1 Changes
-            - **Clean UI Labels:** Changed Tutor Voice Gender chips to plain **`Male`** / **`Female`** (removed awkward example text).
-            - **Smart Flexible Name Auto-Save:** Now catches natural names in English, Hinglish, Hindi, and Punjabi (including bare 1–2 word replies right after the tutor asks your name!) and automatically renames `Speaker 1` even when it already matched an existing auto-named profile.
-          files: English-Tutor-v2.2.0-test.3.apk
+            ### Step 2 Changes
+            - **Persistent Chats (`ChatMemoryStore.kt`):** Chats now save automatically per scenario across tab switches, Settings visits, and app restarts (with a 1-tap New Chat refresh button).
+            - **Fixed Speaker Separation:** Replaced scale-blind cosine similarity with weighted L1 distance + max-feature-gap + Hindi/English speech gender detection (`bol rahi` / `kar rahi`) so a female speaker no longer merges into a male profile.
+            - **Friend Chat + Rolling Memory + Chunked Long Replies:** Passes 10-turn context + rolling summary + Reaction & Follow-up Hook rule (never repeats questions!). When you ask for details/longer replies, speaks chunk 1 immediately while generating chunk 2 in the background.
+            - **Zero-Gap Call Mic:** Cut post-TTS mic delay from `350ms` down to `80ms`.
+          files: English-Tutor-v2.2.0-test.4.apk
           draft: false
           prerelease: true

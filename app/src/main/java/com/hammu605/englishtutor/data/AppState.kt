@@ -51,6 +51,58 @@ class AppState(context: Context) {
         addAll(loadVoiceProfiles())
     }
 
+    private val chatStore = ChatMemoryStore(prefs)
+    private val scenarioMessagesCache = mutableMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>>()
+
+    fun getChatMessages(scenario: SpeakingScenario): androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage> {
+        return scenarioMessagesCache.getOrPut(scenario.id) {
+            val saved = chatStore.loadMessages(scenario.id)
+            mutableStateListOf<ChatMessage>().apply {
+                if (saved.isNotEmpty()) {
+                    addAll(saved)
+                } else {
+                    add(
+                        ChatMessage(
+                            id = System.currentTimeMillis(),
+                            isUser = false,
+                            text = SmartTutorEngine.pickScenarioOpener(
+                                scenario,
+                                settings.micLanguage.startsWith("hi", ignoreCase = true)
+                            )
+                        )
+                    )
+                    chatStore.saveMessages(scenario.id, this)
+                }
+            }
+        }
+    }
+
+    fun persistChatMessages(scenarioId: String, messages: List<ChatMessage>) {
+        chatStore.saveMessages(scenarioId, messages)
+        chatStore.updateRollingSummary(scenarioId, messages)
+    }
+
+    fun clearScenarioChat(scenario: SpeakingScenario) {
+        chatStore.clearScenario(scenario.id)
+        val list = scenarioMessagesCache[scenario.id]
+        if (list != null) {
+            list.clear()
+            list.add(
+                ChatMessage(
+                    id = System.currentTimeMillis(),
+                    isUser = false,
+                    text = SmartTutorEngine.pickScenarioOpener(
+                        scenario,
+                        settings.micLanguage.startsWith("hi", ignoreCase = true)
+                    )
+                )
+            )
+            chatStore.saveMessages(scenario.id, list)
+        }
+    }
+
+    fun getChatSummary(scenarioId: String): String = chatStore.loadSummary(scenarioId)
+
     var lastAiStatus by mutableStateOf(prefs.getString("last_ai_status", "Not tested yet") ?: "Not tested yet")
         private set
     var lastAiConnected by mutableStateOf(prefs.getBoolean("last_ai_connected", false))
@@ -165,7 +217,8 @@ class AppState(context: Context) {
 
     fun recordAutoVoiceSample(
         features: List<Float>,
-        threshold: Float = 0.87f
+        detectedGender: String? = null,
+        threshold: Float = 0.84f
     ): VoiceAutoLearner.TurnMatch {
         if (features.isEmpty()) return VoiceAutoLearner.TurnMatch.Skipped
         if (voiceProfiles.isEmpty()) {
@@ -174,7 +227,7 @@ class AppState(context: Context) {
                 name = "Speaker 1",
                 sampleCount = 1,
                 features = features,
-                gender = "male",
+                gender = detectedGender ?: "male",
                 isPrimary = true,
                 isAutoNamed = true
             )
@@ -186,7 +239,11 @@ class AppState(context: Context) {
         var bestIdx = -1
         var bestSim = -1f
         voiceProfiles.forEachIndexed { idx, vp ->
-            val sim = VoiceAutoLearner.cosineSimilarity(features, vp.features)
+            // If we explicitly detected a different gender from speech, don't merge into opposite-gender profile
+            if (detectedGender != null && !vp.isAutoNamed && vp.gender != detectedGender) {
+                return@forEachIndexed
+            }
+            val sim = VoiceAutoLearner.voiceSimilarity(features, vp.features)
             if (sim > bestSim) {
                 bestSim = sim
                 bestIdx = idx
@@ -194,8 +251,11 @@ class AppState(context: Context) {
         }
         return if (bestIdx >= 0 && bestSim >= threshold) {
             val cur = voiceProfiles[bestIdx]
-            val merged = VoiceAutoLearner.mergeSample(cur, features)
-            val updated = merged.sampleCount != cur.sampleCount
+            var merged = VoiceAutoLearner.mergeSample(cur, features)
+            if (detectedGender != null && cur.isAutoNamed && cur.gender != detectedGender) {
+                merged = merged.copy(gender = detectedGender)
+            }
+            val updated = merged.sampleCount != cur.sampleCount || merged.gender != cur.gender
             if (updated) {
                 voiceProfiles[bestIdx] = merged
                 persistVoiceProfiles()
@@ -208,7 +268,7 @@ class AppState(context: Context) {
                 name = "Speaker $nextNum",
                 sampleCount = 1,
                 features = features,
-                gender = "male",
+                gender = detectedGender ?: "male",
                 isPrimary = false,
                 isAutoNamed = true
             )
