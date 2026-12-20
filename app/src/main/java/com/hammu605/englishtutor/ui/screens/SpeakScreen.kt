@@ -3,7 +3,6 @@ package com.hammu605.englishtutor.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +24,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
@@ -42,6 +43,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -75,13 +77,16 @@ import com.hammu605.englishtutor.ui.theme.PurpleDim
 import com.hammu605.englishtutor.ui.theme.PurplePrimary
 import com.hammu605.englishtutor.ui.theme.TextPrimary
 import com.hammu605.englishtutor.ui.theme.TextSecondary
+import com.hammu605.englishtutor.util.CallAudioManager
 import com.hammu605.englishtutor.util.SpeechHelper
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
 fun SpeakScreen(
     appState: AppState,
     speechHelper: SpeechHelper,
+    callAudioManager: CallAudioManager,
     selectedScenario: SpeakingScenario,
     initialCallMode: Boolean,
     onScenarioChange: (SpeakingScenario) -> Unit,
@@ -90,6 +95,7 @@ fun SpeakScreen(
 ) {
     val scope = rememberCoroutineScope()
     var isCallMode by remember(initialCallMode) { mutableStateOf(initialCallMode) }
+    var autoHandsFree by remember { mutableStateOf(true) }
     var inputText by remember { mutableStateOf("") }
     var turnIndex by remember(selectedScenario.id) { mutableIntStateOf(0) }
     var isThinking by remember { mutableStateOf(false) }
@@ -98,6 +104,7 @@ fun SpeakScreen(
     val isSpeaking by speechHelper.isSpeaking.collectAsState()
     val rmsLevel by speechHelper.rmsLevel.collectAsState()
     val partialText by speechHelper.partialText.collectAsState()
+    val isEarpieceMode by callAudioManager.isEarpieceMode.collectAsState()
 
     val messages = remember(selectedScenario.id) {
         mutableStateListOf(
@@ -110,50 +117,82 @@ fun SpeakScreen(
     }
     val listState = rememberLazyListState()
 
+    // Ensure call audio & proximity lock are cleaned up when leaving Call Mode or screen
+    DisposableEffect(isCallMode) {
+        if (!isCallMode) {
+            callAudioManager.stopCallAudio()
+        }
+        onDispose {
+            if (isCallMode) {
+                callAudioManager.stopCallAudio()
+            }
+        }
+    }
+
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
         }
     }
 
-    fun sendMessage(raw: String) {
-        val text = raw.trim()
-        if (text.isBlank()) return
-        inputText = ""
-        val userMsgId = System.currentTimeMillis()
-        messages.add(ChatMessage(id = userMsgId, isUser = true, text = text))
-        isThinking = true
-        scope.launch {
-            val (reply, feedback) = SmartTutorEngine.generateReply(
-                userText = text,
-                scenario = selectedScenario,
-                turnIndex = turnIndex,
-                settings = appState.settings
-            )
-            turnIndex++
-            val idx = messages.indexOfFirst { it.id == userMsgId }
-            if (idx >= 0) {
-                messages[idx] = messages[idx].copy(feedback = feedback)
-            }
-            messages.add(ChatMessage(id = System.currentTimeMillis() + 1, isUser = false, text = reply))
-            appState.recordSpeakingTurn(
-                wordCount = text.split(Regex("\\s+")).filter { it.isNotBlank() }.size,
-                grammarQuality = feedback.score
-            )
-            isThinking = false
-            speechHelper.speak(reply, appState.settings)
-        }
-    }
+    lateinit var sendMessage: (String) -> Unit
 
-    fun toggleMic() {
-        if (isListening) {
-            speechHelper.stopListening()
-        } else if (onRequestMicPermission()) {
+    fun startMicListen() {
+        if (onRequestMicPermission()) {
             speechHelper.startListening(
                 onResult = { spoken -> sendMessage(spoken) },
                 onError = { err -> onNotify(err) }
             )
         }
+    }
+
+    sendMessage = { raw ->
+        val text = raw.trim()
+        if (text.isNotBlank()) {
+            inputText = ""
+            val userMsgId = System.currentTimeMillis()
+            messages.add(ChatMessage(id = userMsgId, isUser = true, text = text))
+            isThinking = true
+            scope.launch {
+                val (reply, feedback) = SmartTutorEngine.generateReply(
+                    userText = text,
+                    scenario = selectedScenario,
+                    turnIndex = turnIndex,
+                    settings = appState.settings
+                )
+                turnIndex++
+                val idx = messages.indexOfFirst { it.id == userMsgId }
+                if (idx >= 0) {
+                    messages[idx] = messages[idx].copy(feedback = feedback)
+                }
+                messages.add(ChatMessage(id = System.currentTimeMillis() + 1, isUser = false, text = reply))
+                appState.recordSpeakingTurn(
+                    wordCount = text.split(Regex("\\s+")).filter { it.isNotBlank() }.size,
+                    grammarQuality = feedback.score
+                )
+                isThinking = false
+                speechHelper.speak(
+                    text = reply,
+                    settings = appState.settings,
+                    earpieceMode = isCallMode && isEarpieceMode,
+                    onError = { err -> onNotify(err) },
+                    onDone = {
+                        if (isCallMode && autoHandsFree) {
+                            scope.launch {
+                                delay(450L)
+                                if (isCallMode && !isListening && !isSpeaking) {
+                                    startMicListen()
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    fun toggleMic() {
+        if (isListening) speechHelper.stopListening() else startMicListen()
     }
 
     Column(
@@ -176,13 +215,20 @@ fun SpeakScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(
                     selected = !isCallMode,
-                    onClick = { isCallMode = false },
+                    onClick = {
+                        isCallMode = false
+                        callAudioManager.stopCallAudio()
+                    },
                     label = { Icon(Icons.Default.Chat, null, modifier = Modifier.size(16.dp)) },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = PurpleDim, selectedLabelColor = PurplePrimary)
                 )
                 FilterChip(
                     selected = isCallMode,
-                    onClick = { isCallMode = true },
+                    onClick = {
+                        isCallMode = true
+                        callAudioManager.setEarpieceMode(true)
+                        onNotify("Earpiece mode ON — hold phone to your ear like a normal call!")
+                    },
                     label = { Icon(Icons.Default.Call, null, modifier = Modifier.size(16.dp)) },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MintDim, selectedLabelColor = MintAccent)
                 )
@@ -226,28 +272,35 @@ fun SpeakScreen(
         Spacer(Modifier.height(8.dp))
 
         if (isCallMode) {
-            // Live AI Voice Call View
+            // Real Phone-Call Style Voice Call View (Earpiece + Proximity + Hands-free)
             val lastTutor = messages.lastOrNull { !it.isUser }?.text ?: selectedScenario.opener
             val lastFeedback = messages.lastOrNull { it.isUser }?.feedback
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(20.dp),
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = when {
-                        isListening -> "Listening to you..."
-                        isThinking -> "Tutor is thinking..."
-                        isSpeaking -> "Tutor is speaking..."
-                        else -> "Tap the mic and reply naturally"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (isListening) MintAccent else PurplePrimary
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = if (isEarpieceMode) "EARPIECE CALL • Hold to ear" else "SPEAKER CALL",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isEarpieceMode) MintAccent else AmberAccent
+                    )
+                    Text(
+                        text = when {
+                            isListening -> "Listening to you..."
+                            isThinking -> "Tutor is thinking..."
+                            isSpeaking -> "Tutor is speaking..."
+                            else -> "Tap mic to start talking"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (isListening) MintAccent else PurplePrimary
+                    )
+                }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     GlowingTutorOrb(isListening = isListening, isSpeaking = isSpeaking) {
                         Text(selectedScenario.emoji, fontSize = 42.sp)
                     }
@@ -256,55 +309,128 @@ fun SpeakScreen(
                         rmsLevel = if (isListening) rmsLevel else 0.6f,
                         barColor = if (isListening) MintAccent else PurplePrimary,
                         barCount = 13,
-                        maxHeight = 40.dp
+                        maxHeight = 38.dp
                     )
                     if (partialText.isNotBlank()) {
                         Text("“$partialText”", color = MintAccent, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = CardDark),
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("Tutor:", style = MaterialTheme.typography.labelMedium, color = PurplePrimary)
-                            Text(lastTutor, style = MaterialTheme.typography.bodyLarge)
+                            Text(lastTutor, style = MaterialTheme.typography.bodyLarge, maxLines = 3)
                             if (lastFeedback != null) {
                                 Text(
                                     "Feedback (${lastFeedback.score}%): ${lastFeedback.tip}",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MintAccent
+                                    color = MintAccent,
+                                    maxLines = 2
                                 )
                             }
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { speechHelper.speak(lastTutor, appState.settings) },
-                            modifier = Modifier
-                                .size(52.dp)
-                                .background(CardElevated, CircleShape)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = TextPrimary)
+                    // Phone Call Control Row: Ear/Speaker | Mic | Replay | End Call
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconButton(
+                                onClick = {
+                                    val next = !isEarpieceMode
+                                    callAudioManager.setEarpieceMode(next)
+                                    onNotify(if (next) "Earpiece ON (screen auto-dims near ear)" else "Speaker ON")
+                                },
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .background(if (isEarpieceMode) MintDim else CardElevated, CircleShape)
+                            ) {
+                                Icon(
+                                    if (isEarpieceMode) Icons.Default.Hearing else Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = "Audio Route",
+                                    tint = if (isEarpieceMode) MintAccent else TextPrimary
+                                )
+                            }
+                            Text(if (isEarpieceMode) "Ear" else "Speaker", style = MaterialTheme.typography.labelMedium)
                         }
-                        IconButton(
-                            onClick = { toggleMic() },
-                            modifier = Modifier
-                                .size(72.dp)
-                                .background(if (isListening) CoralAccent else MintAccent, CircleShape)
-                        ) {
-                            Icon(
-                                if (isListening) Icons.Default.Stop else Icons.Default.Mic,
-                                null,
-                                tint = Color(0xFF0A1F18),
-                                modifier = Modifier.size(34.dp)
-                            )
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconButton(
+                                onClick = { toggleMic() },
+                                modifier = Modifier
+                                    .size(68.dp)
+                                    .background(if (isListening) CoralAccent else MintAccent, CircleShape)
+                            ) {
+                                Icon(
+                                    if (isListening) Icons.Default.Stop else Icons.Default.Mic,
+                                    contentDescription = "Talk",
+                                    tint = Color(0xFF0A1F18),
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                            Text(if (isListening) "Stop" else "Talk", style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconButton(
+                                onClick = {
+                                    speechHelper.speak(
+                                        text = lastTutor,
+                                        settings = appState.settings,
+                                        earpieceMode = isEarpieceMode,
+                                        onError = { err -> onNotify(err) }
+                                    )
+                                },
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .background(CardElevated, CircleShape)
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Replay", tint = TextPrimary)
+                            }
+                            Text("Replay", style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconButton(
+                                onClick = {
+                                    speechHelper.stopListening()
+                                    speechHelper.stopSpeaking()
+                                    callAudioManager.stopCallAudio()
+                                    isCallMode = false
+                                },
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .background(CoralAccent, CircleShape)
+                            ) {
+                                Icon(Icons.Default.CallEnd, contentDescription = "End Call", tint = Color.White)
+                            }
+                            Text("End", style = MaterialTheme.typography.labelMedium, color = CoralAccent)
                         }
                     }
+
+                    // Hands-free toggle chip
+                    FilterChip(
+                        selected = autoHandsFree,
+                        onClick = { autoHandsFree = !autoHandsFree },
+                        label = {
+                            Text(
+                                if (autoHandsFree) "Hands-free auto-listen: ON" else "Hands-free auto-listen: OFF",
+                                fontSize = 12.sp
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PurpleDim,
+                            selectedLabelColor = PurplePrimary
+                        )
+                    )
                 }
             }
         } else {
@@ -321,7 +447,13 @@ fun SpeakScreen(
                     ChatBubble(
                         message = msg,
                         showHinglish = appState.settings.showHinglishHints,
-                        onSpeak = { speechHelper.speak(msg.text, appState.settings) }
+                        onSpeak = {
+                            speechHelper.speak(
+                                text = msg.text,
+                                settings = appState.settings,
+                                onError = { err -> onNotify(err) }
+                            )
+                        }
                     )
                 }
                 if (isThinking) {

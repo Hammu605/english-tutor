@@ -2,6 +2,7 @@ package com.hammu605.englishtutor.util
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -10,6 +11,7 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.hammu605.englishtutor.data.AppSettings
+import com.hammu605.englishtutor.data.FishVoicePreset
 import com.hammu605.englishtutor.data.VoiceProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,8 +21,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -31,6 +35,7 @@ class SpeechHelper(private val context: Context) {
     private var tts: TextToSpeech? = null
     private var mediaPlayer: MediaPlayer? = null
     private var ttsReady = false
+    private var pendingDoneCallback: (() -> Unit)? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val _isListening = MutableStateFlow(false)
@@ -56,11 +61,15 @@ class SpeechHelper(private val context: Context) {
 
                     override fun onDone(utteranceId: String?) {
                         _isSpeaking.value = false
+                        val cb = pendingDoneCallback
+                        pendingDoneCallback = null
+                        if (cb != null) scope.launch { cb() }
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
                         _isSpeaking.value = false
+                        pendingDoneCallback = null
                     }
                 })
                 ttsReady = true
@@ -68,45 +77,142 @@ class SpeechHelper(private val context: Context) {
         }
     }
 
-    fun speak(text: String, speed: Float = 1.0f) {
-        if (!ttsReady || text.isBlank()) return
+    private fun buildAudioAttributes(earpieceMode: Boolean): AudioAttributes {
+        return AudioAttributes.Builder()
+            .setUsage(
+                if (earpieceMode) AudioAttributes.USAGE_VOICE_COMMUNICATION
+                else AudioAttributes.USAGE_MEDIA
+            )
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
+
+    fun speak(
+        text: String,
+        speed: Float = 1.0f,
+        earpieceMode: Boolean = false,
+        onDone: (() -> Unit)? = null
+    ) {
+        if (!ttsReady || text.isBlank()) {
+            onDone?.invoke()
+            return
+        }
         stopSpeaking()
+        pendingDoneCallback = onDone
+        tts?.setAudioAttributes(buildAudioAttributes(earpieceMode))
         tts?.setSpeechRate(speed.coerceIn(0.6f, 1.5f))
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tutor_${System.currentTimeMillis()}")
     }
 
-    fun speak(text: String, settings: AppSettings) {
-        if (text.isBlank()) return
+    fun speak(
+        text: String,
+        settings: AppSettings,
+        earpieceMode: Boolean = false,
+        onError: ((String) -> Unit)? = null,
+        onDone: (() -> Unit)? = null
+    ) {
+        if (text.isBlank()) {
+            onDone?.invoke()
+            return
+        }
         val provider = settings.voiceProvider
         val key = settings.voiceApiKey.ifBlank {
             if (provider == VoiceProvider.OPENAI_TTS) settings.apiKey else ""
         }
         if (provider == VoiceProvider.ANDROID_TTS || key.isBlank()) {
-            speak(text, settings.voiceSpeed)
+            speak(text, settings.voiceSpeed, earpieceMode, onDone)
             return
         }
         stopSpeaking()
         _isSpeaking.value = true
         scope.launch {
-            val audioFile = fetchCloudVoice(text, settings, key)
+            val (audioFile, errMsg) = fetchCloudVoice(text, settings, key)
             if (audioFile != null && audioFile.exists() && audioFile.length() > 100L) {
-                playAudioFile(audioFile)
+                playAudioFile(audioFile, earpieceMode, onDone)
             } else {
-                // Smooth fallback to Android TTS if cloud voice fails
-                speak(text, settings.voiceSpeed)
+                if (errMsg != null) onError?.invoke(errMsg)
+                speak(text, settings.voiceSpeed, earpieceMode, onDone)
             }
         }
     }
+
+    fun testVoice(
+        settings: AppSettings,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        val sample = "Hello! Your voice tutor is connected and ready to practice English with you."
+        val key = settings.voiceApiKey.ifBlank {
+            if (settings.voiceProvider == VoiceProvider.OPENAI_TTS) settings.apiKey else ""
+        }
+        if (settings.voiceProvider == VoiceProvider.ANDROID_TTS) {
+            speak(sample, settings.voiceSpeed)
+            onResult(true, "Playing Android built-in TTS.")
+            return
+        }
+        if (key.isBlank()) {
+            onResult(false, "Please enter an API key first.")
+            return
+        }
+        scope.launch {
+            val (audioFile, errMsg) = fetchCloudVoice(sample, settings, key)
+            if (audioFile != null && audioFile.exists() && audioFile.length() > 100L) {
+                playAudioFile(audioFile, earpieceMode = false, onDone = null)
+                val modelLabel = if (settings.voiceProvider == VoiceProvider.FISH_AUDIO)
+                    " (${settings.voiceModel.ifBlank { "s3-pro-free" }})" else ""
+                onResult(true, "Success! Playing ${settings.voiceProvider.label}$modelLabel audio.")
+            } else {
+                onResult(false, errMsg ?: "Voice API failed with unknown error.")
+            }
+        }
+    }
+
+    suspend fun fetchFishAudioVoices(apiKey: String): Result<List<FishVoicePreset>> =
+        withContext(Dispatchers.IO) {
+            if (apiKey.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Enter Fish Audio API key first."))
+            }
+            try {
+                val url = URL("https://api.fish.audio/model?page_size=20&sort_by=score")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10000
+                    readTimeout = 15000
+                    setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+                    setRequestProperty("Accept", "application/json")
+                }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val body = BufferedReader(InputStreamReader(conn.inputStream)).readText()
+                    val items = JSONObject(body).optJSONArray("items")
+                    val list = mutableListOf<FishVoicePreset>()
+                    if (items != null) {
+                        for (i in 0 until items.length()) {
+                            val obj = items.optJSONObject(i) ?: continue
+                            val id = obj.optString("_id").ifBlank { obj.optString("id") }
+                            val title = obj.optString("title", "Voice ${i + 1}")
+                            if (id.isNotBlank()) list.add(FishVoicePreset(id, title))
+                        }
+                    }
+                    Result.success(list)
+                } else {
+                    val errText = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(180)
+                    Result.failure(Exception("HTTP $code: ${errText.ifBlank { "Could not load voices" }}"))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
 
     private suspend fun fetchCloudVoice(
         text: String,
         settings: AppSettings,
         apiKey: String
-    ): File? = withContext(Dispatchers.IO) {
+    ): Pair<File?, String?> = withContext(Dispatchers.IO) {
         try {
             val outFile = File(context.cacheDir, "tutor_tts_${System.currentTimeMillis()}.mp3")
             val (endpoint, bodyJson, headers) = when (settings.voiceProvider) {
                 VoiceProvider.FISH_AUDIO -> {
+                    val modelName = settings.voiceModel.trim().ifBlank { "s3-pro-free" }
                     val body = JSONObject().apply {
                         put("text", text)
                         put("format", "mp3")
@@ -116,7 +222,10 @@ class SpeechHelper(private val context: Context) {
                     Triple(
                         "https://api.fish.audio/v1/tts",
                         body,
-                        mapOf("Authorization" to "Bearer ${apiKey.trim()}")
+                        mapOf(
+                            "Authorization" to "Bearer ${apiKey.trim()}",
+                            "model" to modelName
+                        )
                     )
                 }
                 VoiceProvider.ELEVENLABS -> {
@@ -147,7 +256,7 @@ class SpeechHelper(private val context: Context) {
                 }
                 VoiceProvider.CUSTOM_TTS -> {
                     val url = settings.customVoiceUrl.trim()
-                    if (url.isBlank()) return@withContext null
+                    if (url.isBlank()) return@withContext null to "Custom Voice URL is empty."
                     val body = JSONObject().apply {
                         put("text", text)
                         put("input", text)
@@ -160,39 +269,48 @@ class SpeechHelper(private val context: Context) {
                         mapOf("Authorization" to "Bearer ${apiKey.trim()}")
                     )
                 }
-                VoiceProvider.ANDROID_TTS -> return@withContext null
+                VoiceProvider.ANDROID_TTS -> return@withContext null to null
             }
 
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 10000
-                readTimeout = 20000
+                connectTimeout = 12000
+                readTimeout = 25000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 headers.forEach { (k, v) -> setRequestProperty(k, v) }
             }
             OutputStreamWriter(conn.outputStream).use { it.write(bodyJson.toString()) }
-            if (conn.responseCode in 200..299) {
+            val code = conn.responseCode
+            if (code in 200..299) {
                 conn.inputStream.use { input ->
                     FileOutputStream(outFile).use { output -> input.copyTo(output) }
                 }
-                outFile
+                if (outFile.length() > 100L) outFile to null
+                else null to "Received empty audio response from server."
             } else {
-                null
+                val errBody = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(200)
+                null to "API Error HTTP $code: ${errBody.ifBlank { conn.responseMessage ?: "Request rejected" }}"
             }
-        } catch (_: Exception) {
-            null
+        } catch (e: Exception) {
+            null to "Network error: ${e.message ?: "Unable to connect"}"
         }
     }
 
-    private fun playAudioFile(file: File) {
+    private fun playAudioFile(
+        file: File,
+        earpieceMode: Boolean,
+        onDone: (() -> Unit)?
+    ) {
         try {
             mediaPlayer?.release()
             mediaPlayer = MediaPlayer().apply {
+                setAudioAttributes(buildAudioAttributes(earpieceMode))
                 setDataSource(file.absolutePath)
                 setOnCompletionListener {
                     _isSpeaking.value = false
                     file.delete()
+                    if (onDone != null) scope.launch { onDone() }
                 }
                 setOnErrorListener { _, _, _ ->
                     _isSpeaking.value = false
@@ -209,6 +327,7 @@ class SpeechHelper(private val context: Context) {
     }
 
     fun stopSpeaking() {
+        pendingDoneCallback = null
         try {
             tts?.stop()
             mediaPlayer?.let {

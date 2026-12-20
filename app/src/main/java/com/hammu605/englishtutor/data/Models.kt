@@ -128,6 +128,11 @@ data class GemStoreItem(
     val cost: Int
 )
 
+data class FishVoicePreset(
+    val id: String,
+    val title: String
+)
+
 data class AppSettings(
     val aiProvider: AiProvider = AiProvider.OFFLINE,
     val apiKey: String = "",
@@ -135,7 +140,9 @@ data class AppSettings(
     val customAiModel: String = "",
     val voiceProvider: VoiceProvider = VoiceProvider.ANDROID_TTS,
     val voiceApiKey: String = "",
+    val voiceModel: String = "s3-pro-free",
     val voiceId: String = "",
+    val voiceName: String = "Default Voice",
     val customVoiceUrl: String = "",
     val showHinglishHints: Boolean = true,
     val voiceSpeed: Float = 1.0f,

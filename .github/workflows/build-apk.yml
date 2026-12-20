@@ -36,27 +36,27 @@ jobs:
         run: gradle assembleDebug --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk English-Tutor-v1.1.0.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk English-Tutor-v1.2.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v1.1.0
-          path: English-Tutor-v1.1.0.apk
+          name: English-Tutor-v1.2.0
+          path: English-Tutor-v1.2.0.apk
 
-      - name: Create GitHub Release v1.1.0
+      - name: Create GitHub Release v1.2.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: "English Tutor v1.1.0"
+          tag_name: v1.2.0
+          name: "English Tutor v1.2.0"
           body: |
-            Automated build of **English Tutor** (`v1.1.0`) — massive offline upgrade + Voice AI & multi-LLM API support!
+            Automated build of **English Tutor** (`v1.2.0`) — Fixed Fish Audio API (`s3-pro-free` / `s2.1-pro-free`), voice character loader, Test Voice button & real Phone Call Earpiece mode!
 
-            ### What's New in v1.1.0
-            - **Voice / Audio AI API Keys in Settings:** Support for **Fish Audio**, **ElevenLabs**, **OpenAI TTS**, and **Custom Voice API** (plus optional Voice/Reference ID), with smooth automatic fallback to Android TTS.
-            - **More AI Chat Providers:** Added **Groq**, **OpenRouter**, and **Custom OpenAI-Compatible URL/Model** alongside **Google Gemini** and **OpenAI**.
-            - **Smarter Offline Tutor:** 34+ grammar & Indian-English fix rules, 25+ full Hinglish→English phrase translations, 70+ word Hinglish dictionary, filler-word detection, and topic-aware replies.
-            - **Huge Offline Content Pack:** **18 Speaking Scenarios**, **8 Course Tracks (20 Lessons)**, **36 Interactive Worksheets/Quizzes**, **30 Power Vocabulary Words**, and **20 Idioms** (new **Vocab** & **Idioms** tabs!).
-          files: English-Tutor-v1.1.0.apk
+            ### What's New in v1.2.0
+            - **Fixed Fish Audio API:** Now sends the required `model` HTTP header — defaults to **`s3-pro-free`** with one-tap chips for `s3-pro-free`, `s2.1-pro-free`, `s3-pro`, `s2-pro`, and `s1` (plus custom model input).
+            - **No Reference ID Required:** Added **Load Voices** button in Settings that fetches real public Fish Audio voice characters by name so you can pick a voice character with one tap.
+            - **Test Voice API Button:** Test your Fish Audio / ElevenLabs / OpenAI / Custom TTS key directly in Settings and see exact HTTP status/errors.
+            - **Real Phone Call Earpiece Mode:** Hold the phone to your ear like a normal call! Routes voice through the **earpiece** (`USAGE_VOICE_COMMUNICATION`), dims/turns off the screen using the **proximity sensor**, adds **Ear/Speaker**, **Replay**, **End Call**, and **Hands-free Auto-Listen** controls.
+          files: English-Tutor-v1.2.0.apk
           draft: false
           prerelease: false

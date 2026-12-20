@@ -42,6 +42,7 @@ import com.hammu605.englishtutor.ui.theme.PurpleDim
 import com.hammu605.englishtutor.ui.theme.PurplePrimary
 import com.hammu605.englishtutor.ui.theme.SurfaceDark
 import com.hammu605.englishtutor.ui.theme.TextSecondary
+import com.hammu605.englishtutor.util.CallAudioManager
 import com.hammu605.englishtutor.util.SpeechHelper
 
 private data class NavTab(val label: String, val icon: ImageVector)
@@ -49,6 +50,7 @@ private data class NavTab(val label: String, val icon: ImageVector)
 class MainActivity : ComponentActivity() {
 
     private lateinit var speechHelper: SpeechHelper
+    private lateinit var callAudioManager: CallAudioManager
     private lateinit var appState: AppState
 
     private val micPermissionLauncher =
@@ -74,6 +76,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         speechHelper = SpeechHelper(this)
+        callAudioManager = CallAudioManager(this)
         appState = AppState(this)
 
         val tabs = listOf(
@@ -139,6 +142,7 @@ class MainActivity : ComponentActivity() {
                             1 -> SpeakScreen(
                                 appState = appState,
                                 speechHelper = speechHelper,
+                                callAudioManager = callAudioManager,
                                 selectedScenario = selectedScenario,
                                 initialCallMode = startInCallMode,
                                 onScenarioChange = { selectedScenario = it },
@@ -159,6 +163,7 @@ class MainActivity : ComponentActivity() {
                             )
                             4 -> ReportsScreen(
                                 appState = appState,
+                                speechHelper = speechHelper,
                                 onNotify = ::showToast
                             )
                         }
@@ -169,6 +174,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        callAudioManager.release()
         speechHelper.release()
         super.onDestroy()
     }

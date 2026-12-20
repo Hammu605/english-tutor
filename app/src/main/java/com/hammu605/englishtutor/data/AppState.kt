@@ -66,7 +66,9 @@ class AppState(context: Context) {
             customAiModel = prefs.getString("custom_ai_model", "") ?: "",
             voiceProvider = voiceProvider,
             voiceApiKey = prefs.getString("voice_api_key", "") ?: "",
+            voiceModel = prefs.getString("voice_model", "s3-pro-free") ?: "s3-pro-free",
             voiceId = prefs.getString("voice_id", "") ?: "",
+            voiceName = prefs.getString("voice_name", "Default Voice") ?: "Default Voice",
             customVoiceUrl = prefs.getString("custom_voice_url", "") ?: "",
             showHinglishHints = prefs.getBoolean("show_hinglish", true),
             voiceSpeed = prefs.getFloat("voice_speed", 1.0f),
@@ -83,7 +85,9 @@ class AppState(context: Context) {
             .putString("custom_ai_model", newSettings.customAiModel)
             .putString("voice_provider", newSettings.voiceProvider.name)
             .putString("voice_api_key", newSettings.voiceApiKey)
+            .putString("voice_model", newSettings.voiceModel)
             .putString("voice_id", newSettings.voiceId)
+            .putString("voice_name", newSettings.voiceName)
             .putString("custom_voice_url", newSettings.customVoiceUrl)
             .putBoolean("show_hinglish", newSettings.showHinglishHints)
             .putFloat("voice_speed", newSettings.voiceSpeed)
