@@ -13,8 +13,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -32,11 +32,11 @@ import androidx.core.content.ContextCompat
 import com.hammu605.englishtutor.data.AppState
 import com.hammu605.englishtutor.data.ContentRepository
 import com.hammu605.englishtutor.ui.screens.CoursesScreen
-import com.hammu605.englishtutor.ui.screens.DictateScreen
 import com.hammu605.englishtutor.ui.screens.HomeScreen
 import com.hammu605.englishtutor.ui.screens.ReportsScreen
 import com.hammu605.englishtutor.ui.screens.SettingsScreen
 import com.hammu605.englishtutor.ui.screens.SpeakScreen
+import com.hammu605.englishtutor.ui.screens.SpellingScreen
 import com.hammu605.englishtutor.ui.theme.BgDark
 import com.hammu605.englishtutor.ui.theme.EnglishTutorTheme
 import com.hammu605.englishtutor.ui.theme.PurpleDim
@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
         val tabs = listOf(
             NavTab("Home", Icons.Default.Home),
             NavTab("Speak", Icons.Default.RecordVoiceOver),
-            NavTab("Dictate", Icons.Default.Mic),
+            NavTab("Spelling", Icons.Default.Spellcheck),
             NavTab("Courses", Icons.Default.MenuBook),
             NavTab("Reports", Icons.Default.BarChart)
         )
@@ -147,8 +147,7 @@ class MainActivity : ComponentActivity() {
                                         showToast("Unlock '${scenario.title}' in Reports → Gem Store")
                                     }
                                 },
-                                onOpenCourses = { selectedTab = 3 },
-                                onOpenDictate = { selectedTab = 2 }
+                                onOpenSpelling = { selectedTab = 2 }
                             )
                             1 -> SpeakScreen(
                                 appState = appState,
@@ -160,7 +159,7 @@ class MainActivity : ComponentActivity() {
                                 onRequestMicPermission = ::ensureMicPermission,
                                 onNotify = ::showToast
                             )
-                            2 -> DictateScreen(
+                            2 -> SpellingScreen(
                                 appState = appState,
                                 speechHelper = speechHelper,
                                 onRequestMicPermission = ::ensureMicPermission,

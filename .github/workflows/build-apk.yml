@@ -52,30 +52,32 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.6.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.7.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.6.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.7.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.6
-          path: English-Tutor-v2.2.0-test.6.apk
+          name: English-Tutor-v2.2.0-test.7
+          path: English-Tutor-v2.2.0-test.7.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.6
+      - name: Create GitHub Prerelease v2.2.0-test.7
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.6
-          name: "English Tutor v2.2.0-test.6 (testing)"
+          tag_name: v2.2.0-test.7
+          name: "English Tutor v2.2.0-test.7 (testing)"
           body: |
-            **Testing branch (`v2.2.0-test.6`)** — same permanent signing key, updates directly over `v2.2.0-test.5` (`main` untouched).
+            **Testing branch (`v2.2.0-test.7`)** — same permanent signing key, updates directly over `v2.2.0-test.6` (`main` untouched).
 
             ### What's New
-            - **AntiGem-Inspired Living Voice Orb (`LivingVoiceOrb.kt`):** 60fps Canvas-drawn concentric glowing orb with orbiting progress arc and organic reactive layers that smoothly shift color for Listening, Speaking, and Thinking.
-            - **Captions (CC) Toggle:** Show/hide live captions right from the Call Screen control bar.
-            - **Hardware AutomaticGainControl (AGC):** Added `AutomaticGainControl` alongside `AcousticEchoCanceler` and `NoiseSuppressor` inside `BargeInMonitor.kt` (matching AntiGem's `AgyVoiceCall` audio stack) for clearer, more reliable interruption detection.
-          files: English-Tutor-v2.2.0-test.6.apk
+            - **Ultra-Clean Home Screen:** Only **Call**, **Chat**, and **Spelling Practice** — all extra clutter removed.
+            - **New Spelling Practice Tab (replaced Dictate):**
+              - Listen to tricky English words (40 built-in words with Hindi meanings, hints & example sentences).
+              - **Type OR speak** the spelling using the mic button.
+              - **Persistent Right / Wrong Lists (`SpellingStore.kt`):** Saved directly on your phone with attempt counts, delete buttons, and a **Revise Wrong** mode that moves mastered words into the Right list.
+          files: English-Tutor-v2.2.0-test.7.apk
           draft: false
           prerelease: true

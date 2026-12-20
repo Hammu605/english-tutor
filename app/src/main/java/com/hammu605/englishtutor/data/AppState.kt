@@ -55,6 +55,44 @@ class AppState(context: Context) {
     val voiceProfiles = mutableStateListOf<VoiceProfile>().apply {
         addAll(loadVoiceProfiles())
     }
+    private val spellingStore = SpellingStore(prefs)
+    val spellingRecords = mutableStateListOf<SpellingRecord>().apply {
+        addAll(spellingStore.loadRecords())
+    }
+
+    fun recordSpellingResult(word: String, userAttempt: String, isCorrect: Boolean) {
+        val cleanWord = word.trim()
+        val idx = spellingRecords.indexOfFirst { it.word.equals(cleanWord, ignoreCase = true) }
+        if (idx >= 0) {
+            val prev = spellingRecords[idx]
+            spellingRecords[idx] = prev.copy(
+                userAttempt = userAttempt.trim(),
+                isCorrect = isCorrect,
+                attempts = prev.attempts + 1,
+                lastPracticedAt = System.currentTimeMillis()
+            )
+        } else {
+            spellingRecords.add(
+                0,
+                SpellingRecord(
+                    word = cleanWord,
+                    userAttempt = userAttempt.trim(),
+                    isCorrect = isCorrect
+                )
+            )
+        }
+        spellingStore.saveRecords(spellingRecords)
+        if (isCorrect) {
+            xp += 10
+            gems += 2
+            saveStats()
+        }
+    }
+
+    fun deleteSpellingRecord(word: String) {
+        spellingRecords.removeAll { it.word.equals(word, ignoreCase = true) }
+        spellingStore.saveRecords(spellingRecords)
+    }
 
     private val chatStore = ChatMemoryStore(prefs)
     private val scenarioMessagesCache = mutableMapOf<String, androidx.compose.runtime.snapshots.SnapshotStateList<ChatMessage>>()
