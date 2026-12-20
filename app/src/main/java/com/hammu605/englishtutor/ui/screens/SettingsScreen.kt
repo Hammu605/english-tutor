@@ -976,51 +976,6 @@ private fun SettingsHubRow(
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextSecondary)
         }
     }
-
-    editingProfile?.let { target ->
-        AlertDialog(
-            onDismissRequest = { editingProfile = null },
-            containerColor = CardDark,
-            title = { Text("Edit Voice Profile", color = TextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = renameText,
-                        onValueChange = { renameText = it },
-                        label = { Text("Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("male" to "Male", "female" to "Female")) { (g, label) ->
-                            FilterChip(
-                                selected = renameGender == g,
-                                onClick = { renameGender = g },
-                                label = { Text(label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PurpleDim,
-                                    selectedLabelColor = PurplePrimary
-                                )
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        appState.renameVoiceProfile(target.id, renameText, renameGender)
-                        onNotify("Updated ${renameText.trim().ifBlank { target.name }}")
-                        editingProfile = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
-                ) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingProfile = null }) { Text("Cancel") }
-            }
-        )
-    }
 }
 
 @Composable
@@ -1036,51 +991,6 @@ private fun StatusRow(label: String, ok: Boolean, detail: String) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = TextPrimary)
             Text(detail, style = MaterialTheme.typography.labelMedium, color = if (ok) MintAccent else AmberAccent, maxLines = 1)
         }
-    }
-
-    editingProfile?.let { target ->
-        AlertDialog(
-            onDismissRequest = { editingProfile = null },
-            containerColor = CardDark,
-            title = { Text("Edit Voice Profile", color = TextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = renameText,
-                        onValueChange = { renameText = it },
-                        label = { Text("Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf("male" to "Male", "female" to "Female")) { (g, label) ->
-                            FilterChip(
-                                selected = renameGender == g,
-                                onClick = { renameGender = g },
-                                label = { Text(label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PurpleDim,
-                                    selectedLabelColor = PurplePrimary
-                                )
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        appState.renameVoiceProfile(target.id, renameText, renameGender)
-                        onNotify("Updated ${renameText.trim().ifBlank { target.name }}")
-                        editingProfile = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
-                ) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingProfile = null }) { Text("Cancel") }
-            }
-        )
     }
 }
 
