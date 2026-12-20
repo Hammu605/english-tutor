@@ -69,34 +69,80 @@ object VoiceAutoLearner {
         )
     }
 
+    private val nameQuestionHints = listOf(
+        "your name", "who am i speaking", "who's speaking", "who is this",
+        "may i ask who", "what should i call you", "tell me your name",
+        "naam kya", "tumhara naam", "aapka naam", "kiski aawaz", "kon bol", "kaun bol"
+    )
+
+    private val stopWords = setOf(
+        "fine", "good", "okay", "ok", "yes", "yeah", "yep", "no", "nope", "hey", "hi", "hello",
+        "tired", "busy", "happy", "here", "ready", "going", "doing", "sorry", "back", "late",
+        "not", "just", "very", "the", "a", "an", "thanks", "thank", "please", "what", "how",
+        "why", "when", "where", "who", "haan", "nahi", "theek", "accha", "acha", "mera", "main"
+    )
+
+    fun tutorAskedForName(tutorMessage: String): Boolean {
+        val lower = tutorMessage.lowercase()
+        return nameQuestionHints.any { lower.contains(it) }
+    }
+
     /**
-     * Extracts a spoken name from English or Hinglish introductions.
-     * Examples: "My name is Harman", "I am Priya", "Main Rahul hoon", "Yeh Aman hai".
+     * Extracts a name from flexible natural replies:
+     * - Full intro: "My name is Harman", "I'm Priya", "Mera naam Rahul hai", "Main Aman bol raha hoon"
+     * - Short reply right after tutor asked (allowBareReply = true): "Harman", "Harman Singh", "ਹਰਮਨ", "हरमन"
      */
-    fun extractNameFromSpeech(text: String): String? {
+    fun extractNameFromSpeech(text: String, allowBareReply: Boolean = false): String? {
         val cleaned = text.trim()
+            .replace(Regex("[.,!?;:\"'`()]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (cleaned.isBlank()) return null
+
         val patterns = listOf(
-            Regex("\\bmy name is\\s+([A-Za-z]{2,18})", RegexOption.IGNORE_CASE),
-            Regex("\\bi(?:'m| am)\\s+([A-Za-z]{2,18})", RegexOption.IGNORE_CASE),
-            Regex("\\bthis is\\s+([A-Za-z]{2,18})", RegexOption.IGNORE_CASE),
-            Regex("\\bcall me\\s+([A-Za-z]{2,18})", RegexOption.IGNORE_CASE),
-            Regex("\\bmera naam\\s+([A-Za-z]{2,18})\\b", RegexOption.IGNORE_CASE),
-            Regex("\\bmain\\s+([A-Za-z]{2,18})\\s+(?:hoon|hun|bol)\\b", RegexOption.IGNORE_CASE),
-            Regex("\\byeh\\s+([A-Za-z]{2,18})\\s+(?:hai|ki)\\b", RegexOption.IGNORE_CASE)
+            Regex("\\bmy name(?:'s| is)\\s+([\\p{L}]{2,20})(?:\\s+([\\p{L}]{2,20}))?", RegexOption.IGNORE_CASE),
+            Regex("\\bname is\\s+([\\p{L}]{2,20})(?:\\s+([\\p{L}]{2,20}))?", RegexOption.IGNORE_CASE),
+            Regex("\\bi(?:'m| am)\\s+([\\p{L}]{2,20})(?:\\s+([\\p{L}]{2,20}))?", RegexOption.IGNORE_CASE),
+            Regex("\\bthis is\\s+([\\p{L}]{2,20})(?:\\s+([\\p{L}]{2,20}))?", RegexOption.IGNORE_CASE),
+            Regex("\\bit(?:'s| is)\\s+([\\p{L}]{2,20})(?:\\s+([\\p{L}]{2,20}))?", RegexOption.IGNORE_CASE),
+            Regex("\\bcall me\\s+([\\p{L}]{2,20})(?:\\s+([\\p{L}]{2,20}))?", RegexOption.IGNORE_CASE),
+            Regex("\\bmera naam\\s+([\\p{L}]{2,20})(?:\\s+([\\p{L}]{2,20}))?", RegexOption.IGNORE_CASE),
+            Regex("\\bmere ko\\s+([\\p{L}]{2,20})\\b", RegexOption.IGNORE_CASE),
+            Regex("\\bmain\\s+([\\p{L}]{2,20})\\s+(?:hoon|hun|hu|bol|se)\\b", RegexOption.IGNORE_CASE),
+            Regex("\\b([\\p{L}]{2,20})\\s+(?:bol raha|bol rahi|speaking)\\b", RegexOption.IGNORE_CASE),
+            Regex("\\byeh\\s+([\\p{L}]{2,20})\\s+(?:hai|ki|ka)\\b", RegexOption.IGNORE_CASE),
+            Regex("मेरा नाम\\s+([\\p{L}\\p{M}]{2,20})", RegexOption.IGNORE_CASE),
+            Regex("मैं\\s+([\\p{L}\\p{M}]{2,20})\\s+(?:हूँ|हूं|बोल)", RegexOption.IGNORE_CASE),
+            Regex("ਮੇਰਾ ਨਾਮ\\s+([\\p{L}\\p{M}]{2,20})", RegexOption.IGNORE_CASE),
+            Regex("ਮੈਂ\\s+([\\p{L}\\p{M}]{2,20})\\s+(?:ਹਾਂ|ਬੋਲ)", RegexOption.IGNORE_CASE)
         )
-        val stopWords = setOf(
-            "fine", "good", "okay", "ok", "tired", "busy", "happy", "here", "ready",
-            "going", "doing", "sorry", "back", "late", "not", "just", "very", "the", "a"
-        )
+
         for (rx in patterns) {
             val match = rx.find(cleaned) ?: continue
-            val candidate = match.groupValues[1].trim()
-            if (candidate.lowercase() !in stopWords) {
-                return candidate.replaceFirstChar { it.uppercaseChar() }
+            val first = match.groupValues.getOrNull(1)?.trim().orEmpty()
+            if (first.length >= 2 && first.lowercase() !in stopWords) {
+                val second = match.groupValues.getOrNull(2)?.trim().orEmpty()
+                val keepSecond = second.length >= 2 && second.lowercase() !in stopWords &&
+                    second.lowercase() !in setOf("hai", "hoon", "hun", "hu", "here", "speaking", "sir", "ji", "bro")
+                val raw = if (keepSecond) "$first $second" else first
+                return formatName(raw)
+            }
+        }
+
+        if (allowBareReply) {
+            val words = cleaned.split(" ").filter { it.length >= 2 && it.lowercase() !in stopWords }
+            if (words.size in 1..2 && cleaned.split(" ").size <= 3) {
+                return formatName(words.joinToString(" "))
             }
         }
         return null
     }
+
+    private fun formatName(raw: String): String =
+        raw.split(" ")
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { part -> part.replaceFirstChar { it.uppercaseChar() } }
+            .take(28)
 
     /**
      * Best-effort gender guess from a Fish Audio voice title.

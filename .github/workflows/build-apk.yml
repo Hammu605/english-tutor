@@ -52,30 +52,29 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.2.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.3.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.2.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.3.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.2
-          path: English-Tutor-v2.2.0-test.2.apk
+          name: English-Tutor-v2.2.0-test.3
+          path: English-Tutor-v2.2.0-test.3.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.2
+      - name: Create GitHub Prerelease v2.2.0-test.3
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.2
-          name: "English Tutor v2.2.0-test.2 (testing)"
+          tag_name: v2.2.0-test.3
+          name: "English Tutor v2.2.0-test.3 (testing)"
           body: |
-            **Testing branch build (`testing`)** — same permanent signing key, updates seamlessly over `v2.2.0-test.1` (`main` untouched).
+            **Testing branch — Step 1 (`v2.2.0-test.3`)** — same permanent signing key, updates directly over `v2.2.0-test.2` (`main` untouched).
 
-            ### What's New
-            - **Auto-Learn Voice Profiles During Calls:** No need to manually tap `Record 0/6`! Automatically collects up to **7 samples per speaker** from live call turns, creates profiles (`Speaker 1`, `Speaker 2`, …), lets you rename & set Male/Female right inside **Voice Profiles**.
-            - **Unknown Voice Name Prompt:** When a new voice is detected, the tutor naturally asks once *"Who am I speaking with?"* / *"Yeh nayi aawaz kiski hai?"* and auto-saves their real name when they introduce themselves.
-            - **Hindi/Hinglish Gender Grammar Fix:** Separate **Tutor Voice Gender** (`Male`: *kar raha hoon / samajh gaya* vs `Female`: *kar rahi hoon / samajh gayi*, auto-inferred from Fish Audio voice names!) and **Caller Gender** on each Voice Profile.
-          files: English-Tutor-v2.2.0-test.2.apk
+            ### Step 1 Changes
+            - **Clean UI Labels:** Changed Tutor Voice Gender chips to plain **`Male`** / **`Female`** (removed awkward example text).
+            - **Smart Flexible Name Auto-Save:** Now catches natural names in English, Hinglish, Hindi, and Punjabi (including bare 1–2 word replies right after the tutor asks your name!) and automatically renames `Speaker 1` even when it already matched an existing auto-named profile.
+          files: English-Tutor-v2.2.0-test.3.apk
           draft: false
           prerelease: true

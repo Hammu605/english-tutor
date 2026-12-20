@@ -273,38 +273,51 @@ fun SpeakScreen(
             isThinking = true
             val wordCount = text.split(Regex("\\s+")).filter { it.isNotBlank() }.size
             var askUnknownNow = false
+            val lastTutorText = messages.lastOrNull { !it.isUser }?.text.orEmpty()
+            val tutorAskedName = VoiceAutoLearner.tutorAskedForName(lastTutorText)
 
-            // 1. If we previously asked an unknown speaker for their name, save it now!
-            val waitingId = pendingUnknownProfileId
-            if (waitingId != null) {
-                val detectedName = VoiceAutoLearner.extractNameFromSpeech(text)
-                if (detectedName != null) {
-                    appState.renameVoiceProfile(waitingId, detectedName)
-                    activeSpeakerName = detectedName
-                    pendingUnknownProfileId = null
-                    onNotify("Voice saved as $detectedName")
-                }
-            }
+            // 1. Auto-learn acoustic sample silently during calls (up to 7 samples per person)
+            var activeProfileId = pendingUnknownProfileId
+                ?: appState.voiceProfiles.firstOrNull { it.isPrimary }?.id
+                ?: appState.voiceProfiles.firstOrNull()?.id
+            var activeProfileAutoNamed = appState.voiceProfiles.firstOrNull { it.id == activeProfileId }?.isAutoNamed ?: false
 
-            // 2. Auto-learn acoustic sample silently during calls (up to 7 samples per person)
             if (appState.settings.autoLearnVoices && lastTurnRms.isNotEmpty()) {
                 val sig = VoiceAutoLearner.extractTurnSignature(lastTurnRms, lastTurnDurationMs, wordCount)
                 lastTurnRms = emptyList()
                 if (sig != null) {
                     when (val match = appState.recordAutoVoiceSample(sig)) {
                         is VoiceAutoLearner.TurnMatch.Known -> {
+                            activeProfileId = match.profile.id
+                            activeProfileAutoNamed = match.profile.isAutoNamed
                             activeSpeakerName = match.profile.name
                             activeCallerGender = match.profile.gender
                         }
                         is VoiceAutoLearner.TurnMatch.NewSpeaker -> {
+                            activeProfileId = match.profile.id
+                            activeProfileAutoNamed = true
                             activeSpeakerName = match.profile.name
-                            if (appState.settings.askBeforeOtherSpeaker && pendingUnknownProfileId == null) {
+                            if (appState.settings.askBeforeOtherSpeaker && pendingUnknownProfileId == null && !tutorAskedName) {
                                 pendingUnknownProfileId = match.profile.id
                                 askUnknownNow = true
                             }
                         }
                         VoiceAutoLearner.TurnMatch.Skipped -> {}
                     }
+                }
+            }
+
+            // 2. Rename profile whenever user states their name (even a bare 1-2 word reply after tutor asked!)
+            val allowBareName = (pendingUnknownProfileId != null) || tutorAskedName
+            val detectedName = VoiceAutoLearner.extractNameFromSpeech(text, allowBareReply = allowBareName)
+            if (detectedName != null) {
+                val targetId = pendingUnknownProfileId ?: if (activeProfileAutoNamed) activeProfileId else null
+                if (targetId != null) {
+                    appState.renameVoiceProfile(targetId, detectedName)
+                    activeSpeakerName = detectedName
+                    pendingUnknownProfileId = null
+                    askUnknownNow = false
+                    onNotify("Saved voice as $detectedName")
                 }
             }
 

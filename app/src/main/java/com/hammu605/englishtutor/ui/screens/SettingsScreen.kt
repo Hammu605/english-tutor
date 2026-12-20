@@ -280,7 +280,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Tune,
                             tint = TextSecondary,
                             title = "General",
-                            subtitle = "Humanizer ${if (humanizerEnabled) "ON" else "OFF"} • v2.2.0-test.2"
+                            subtitle = "Humanizer ${if (humanizerEnabled) "ON" else "OFF"} • v2.2.0-test.3"
                         ) { page = SettingsPage.GENERAL }
                     }
                 }
@@ -617,9 +617,9 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Tutor Voice Gender (Hindi/Hinglish)", style = MaterialTheme.typography.titleMedium)
+                                Text("Tutor Voice Gender", style = MaterialTheme.typography.titleMedium)
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(listOf("male" to "Male (kar raha hoon)", "female" to "Female (kar rahi hoon)")) { (g, label) ->
+                                    items(listOf("male" to "Male", "female" to "Female")) { (g, label) ->
                                         FilterChip(
                                             selected = tutorGender == g,
                                             onClick = { tutorGender = g },
@@ -878,7 +878,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("English Tutor v2.2.0-test.2", style = MaterialTheme.typography.titleMedium)
+                                Text("English Tutor v2.2.0-test.3", style = MaterialTheme.typography.titleMedium)
                                 Text("Same-key signing active — future updates install directly over this app.", style = MaterialTheme.typography.bodyMedium)
                                 Spacer(Modifier.height(4.dp))
                                 TextButton(onClick = {
