@@ -143,16 +143,24 @@ object OfflineBrain {
         userText: String,
         scenario: SpeakingScenario,
         speakerName: String? = null,
-        hindiMode: Boolean = false
+        hindiMode: Boolean = false,
+        tutorGender: String = "male",
+        callerGender: String = "male"
     ): String {
         val lower = userText.lowercase().trim()
         val who = if (!speakerName.isNullOrBlank() && Random.nextBoolean()) "$speakerName, " else ""
+        val isTutorFemale = tutorGender.equals("female", ignoreCase = true)
+        val isCallerFemale = callerGender.equals("female", ignoreCase = true)
 
         if (hindiMode) {
+            val selfOk = if (isTutorFemale) "theek hoon" else "theek hoon"
+            val selfGot = if (isTutorFemale) "Samajh gayi" else "Samajh gaya"
+            val selfHelp = if (isTutorFemale) "kar rahi hoon" else "kar raha hoon"
+            val callerReady = if (isCallerFemale) "kaisi ho" else "kaise ho"
             val hindiPool = when {
                 lower.contains("kaise") || lower.contains("how are") -> listOf(
-                    "Main bilkul theek hoon! Aapka din kaisa chal raha hai?",
-                    "Sab badhiya hai! Aaj kya naya seekhna chahte ho?"
+                    "Main bilkul $selfOk! Aap $callerReady?",
+                    "Sab badhiya hai! Main aapki practice me help $selfHelp. Aaj kya bolein?"
                 )
                 lower.contains("tired") || lower.contains("thak") || lower.contains("busy") -> listOf(
                     "Lagta hai aaj kaafi kaam tha. Thoda rest zaroor lena.",
@@ -160,7 +168,7 @@ object OfflineBrain {
                 )
                 else -> listOf(
                     "Achha! Isko English me kaise bologe? Ek baar try karo.",
-                    "Samajh gaya. Thoda aur detail me batao.",
+                    "$selfGot. Thoda aur detail me batao.",
                     "Badhiya point hai! Agla sentence English me try karo."
                 )
             }

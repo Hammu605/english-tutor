@@ -66,6 +66,7 @@ import com.hammu605.englishtutor.data.ChatMessage
 import com.hammu605.englishtutor.data.ContentRepository
 import com.hammu605.englishtutor.data.SmartTutorEngine
 import com.hammu605.englishtutor.data.SpeakingScenario
+import com.hammu605.englishtutor.data.VoiceAutoLearner
 import com.hammu605.englishtutor.ui.components.AudioWaveformBars
 import com.hammu605.englishtutor.ui.components.GlowingTutorOrb
 import com.hammu605.englishtutor.ui.theme.AmberAccent
@@ -107,8 +108,21 @@ fun SpeakScreen(
     var wasInterrupted by remember { mutableStateOf(false) }
     var consecutiveNoiseCount by remember { mutableIntStateOf(0) }
     var lastNoisePromptAt by remember { mutableStateOf(0L) }
-    val primarySpeakerName = appState.voiceProfiles.firstOrNull { it.isPrimary }?.name
-        ?: appState.voiceProfiles.firstOrNull()?.name
+    var lastTurnRms by remember { mutableStateOf<List<Float>>(emptyList()) }
+    var lastTurnDurationMs by remember { mutableStateOf(0L) }
+    var pendingUnknownProfileId by remember { mutableStateOf<String?>(null) }
+    var activeSpeakerName by remember {
+        mutableStateOf(
+            appState.voiceProfiles.firstOrNull { it.isPrimary }?.name
+                ?: appState.voiceProfiles.firstOrNull()?.name
+        )
+    }
+    var activeCallerGender by remember {
+        mutableStateOf(
+            appState.voiceProfiles.firstOrNull { it.isPrimary }?.gender ?: "male"
+        )
+    }
+    val primarySpeakerName = activeSpeakerName
 
     val isListening by speechHelper.isListening.collectAsState()
     val isSpeaking by speechHelper.isSpeaking.collectAsState()
@@ -177,6 +191,10 @@ fun SpeakScreen(
             wasInterrupted = false
             speechHelper.startListening(
                 languageCode = appState.settings.micLanguage,
+                onTurnEnvelope = { rms, durMs ->
+                    lastTurnRms = rms
+                    lastTurnDurationMs = durMs
+                },
                 onResult = { spoken ->
                     if (isCallMode && appState.settings.ignoreNoiseInCall && !isMeaningfulSpeech(spoken)) {
                         consecutiveNoiseCount++
@@ -253,6 +271,43 @@ fun SpeakScreen(
             val userMsgId = System.currentTimeMillis()
             messages.add(ChatMessage(id = userMsgId, isUser = true, text = text))
             isThinking = true
+            val wordCount = text.split(Regex("\\s+")).filter { it.isNotBlank() }.size
+            var askUnknownNow = false
+
+            // 1. If we previously asked an unknown speaker for their name, save it now!
+            val waitingId = pendingUnknownProfileId
+            if (waitingId != null) {
+                val detectedName = VoiceAutoLearner.extractNameFromSpeech(text)
+                if (detectedName != null) {
+                    appState.renameVoiceProfile(waitingId, detectedName)
+                    activeSpeakerName = detectedName
+                    pendingUnknownProfileId = null
+                    onNotify("Voice saved as $detectedName")
+                }
+            }
+
+            // 2. Auto-learn acoustic sample silently during calls (up to 7 samples per person)
+            if (appState.settings.autoLearnVoices && lastTurnRms.isNotEmpty()) {
+                val sig = VoiceAutoLearner.extractTurnSignature(lastTurnRms, lastTurnDurationMs, wordCount)
+                lastTurnRms = emptyList()
+                if (sig != null) {
+                    when (val match = appState.recordAutoVoiceSample(sig)) {
+                        is VoiceAutoLearner.TurnMatch.Known -> {
+                            activeSpeakerName = match.profile.name
+                            activeCallerGender = match.profile.gender
+                        }
+                        is VoiceAutoLearner.TurnMatch.NewSpeaker -> {
+                            activeSpeakerName = match.profile.name
+                            if (appState.settings.askBeforeOtherSpeaker && pendingUnknownProfileId == null) {
+                                pendingUnknownProfileId = match.profile.id
+                                askUnknownNow = true
+                            }
+                        }
+                        VoiceAutoLearner.TurnMatch.Skipped -> {}
+                    }
+                }
+            }
+
             val historySnapshot = messages.dropLast(1).takeLast(4)
             scope.launch {
                 val startAt = System.currentTimeMillis()
@@ -261,7 +316,9 @@ fun SpeakScreen(
                     scenario = selectedScenario,
                     turnIndex = turnIndex,
                     settings = appState.settings,
-                    speakerName = primarySpeakerName,
+                    speakerName = activeSpeakerName,
+                    callerGender = activeCallerGender,
+                    askForUnknownName = askUnknownNow,
                     fastCallMode = isCallMode && appState.settings.fastCallReplies,
                     recentHistory = historySnapshot
                 )

@@ -51,6 +51,8 @@ object SmartTutorEngine {
         turnIndex: Int,
         settings: AppSettings,
         speakerName: String? = null,
+        callerGender: String = "male",
+        askForUnknownName: Boolean = false,
         fastCallMode: Boolean = false,
         recentHistory: List<ChatMessage> = emptyList()
     ): Pair<String, GrammarFeedback> {
@@ -59,13 +61,18 @@ object SmartTutorEngine {
 
         if (settings.aiProvider != AiProvider.OFFLINE && settings.apiKey.isNotBlank()) {
             val cloud = if (fastCallMode) {
-                callFastCall(userText, scenario, settings, speakerName, hindiMode, recentHistory, offlineFb)
+                callFastCall(userText, scenario, settings, speakerName, callerGender, askForUnknownName, hindiMode, recentHistory, offlineFb)
             } else {
-                callStructuredChat(userText, scenario, settings, speakerName, hindiMode)
+                callStructuredChat(userText, scenario, settings, speakerName, callerGender, hindiMode)
             }
             if (cloud != null) return cloud
         }
-        return OfflineBrain.reply(userText, scenario, speakerName, hindiMode) to offlineFb
+        val base = OfflineBrain.reply(userText, scenario, speakerName, hindiMode, settings.tutorGender, callerGender)
+        val finalReply = if (askForUnknownName) {
+            if (hindiMode) "$base Waise yeh nayi aawaz kiski hai?"
+            else "$base By the way, I heard a new voice—who am I speaking with?"
+        } else base
+        return finalReply to offlineFb
     }
 
     suspend fun rewriteTone(input: String, mode: ToneMode, settings: AppSettings): String {
@@ -84,11 +91,27 @@ object SmartTutorEngine {
         return OfflineBrain.rewrite(trimmed, mode)
     }
 
+    private fun genderInstruction(tutorGender: String, callerGender: String): String {
+        val self = if (tutorGender.equals("female", ignoreCase = true)) {
+            "Your own voice is FEMALE: in Hindi/Hinglish ALWAYS use feminine self verbs ('kar rahi hoon', 'samajh gayi', 'sun rahi hoon')."
+        } else {
+            "Your own voice is MALE: in Hindi/Hinglish ALWAYS use masculine self verbs ('kar raha hoon', 'samajh gaya', 'sun raha hoon')."
+        }
+        val user = if (callerGender.equals("female", ignoreCase = true)) {
+            "The caller is FEMALE ('kaisi ho', 'kar rahi ho')."
+        } else {
+            "The caller is MALE ('kaise ho', 'kar rahe ho')."
+        }
+        return "$self $user"
+    }
+
     private suspend fun callFastCall(
         userText: String,
         scenario: SpeakingScenario,
         settings: AppSettings,
         speakerName: String?,
+        callerGender: String,
+        askForUnknownName: Boolean,
         hindiMode: Boolean,
         recentHistory: List<ChatMessage>,
         offlineFb: GrammarFeedback
@@ -97,15 +120,17 @@ object SmartTutorEngine {
             if (it.isUser) "User: ${it.text.take(120)}" else "You: ${it.text.take(120)}"
         }
         val langRule = if (hindiMode) "Respond naturally in Hindi/Hinglish mixed with simple English coaching." else "Respond in natural English."
+        val unknownRule = if (askForUnknownName) " Also casually ask in 1 short line who is speaking because this sounds like a new voice." else ""
         val prompt = buildString {
             append("Role: \"${scenario.role}\" (${scenario.title}) on a live voice call. ")
             if (!speakerName.isNullOrBlank()) append("Caller: $speakerName. ")
-            append("$langRule Reply in 1 short spoken sentence (max 20 words). No markdown, JSON, or lists. ")
+            append("${genderInstruction(settings.tutorGender, callerGender)} ")
+            append("$langRule Reply in 1 short spoken sentence (max 22 words).$unknownRule No markdown, JSON, or lists. ")
             if (settings.humanizerEnabled) append(Humanizer.PROMPT_GUIDE)
             if (hist.isNotBlank()) append("\nRecent:\n$hist")
             append("\nUser: $userText\nYou:")
         }
-        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 68, readTimeoutMs = 10000)
+        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 76, readTimeoutMs = 10000)
         val clean = raw
             ?.replace(Regex("[\"*#`]"), "")
             ?.lineSequence()
@@ -123,11 +148,12 @@ object SmartTutorEngine {
         scenario: SpeakingScenario,
         settings: AppSettings,
         speakerName: String?,
+        callerGender: String,
         hindiMode: Boolean
     ): Pair<String, GrammarFeedback>? {
         val langRule = if (hindiMode) "Reply in simple Hindi/Hinglish + English coaching." else "Reply in natural English."
         val prompt = """
-            Role: "${scenario.role}" (${scenario.title}). ${speakerName?.let { "Caller: $it." } ?: ""} $langRule
+            Role: "${scenario.role}" (${scenario.title}). ${speakerName?.let { "Caller: $it." } ?: ""} ${genderInstruction(settings.tutorGender, callerGender)} $langRule
             User said: "$userText"
             Strict JSON only:
             {"reply":"1-2 short natural sentences","corrected":"corrected sentence","tip":"brief tip","hinglishHint":"short Hinglish tip","score":88}

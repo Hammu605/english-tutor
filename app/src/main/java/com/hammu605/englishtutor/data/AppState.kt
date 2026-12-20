@@ -93,7 +93,9 @@ class AppState(context: Context) {
                         name = obj.getString("name"),
                         sampleCount = obj.optInt("sampleCount", 1),
                         features = feats,
-                        isPrimary = obj.optBoolean("isPrimary", i == 0)
+                        gender = obj.optString("gender", "male"),
+                        isPrimary = obj.optBoolean("isPrimary", i == 0),
+                        isAutoNamed = obj.optBoolean("isAutoNamed", false)
                     )
                 )
             }
@@ -110,7 +112,9 @@ class AppState(context: Context) {
                 .put("id", vp.id)
                 .put("name", vp.name)
                 .put("sampleCount", vp.sampleCount)
+                .put("gender", vp.gender)
                 .put("isPrimary", vp.isPrimary)
+                .put("isAutoNamed", vp.isAutoNamed)
                 .put("features", JSONArray().apply { vp.features.forEach { put(it.toDouble()) } })
             arr.put(obj)
         }
@@ -146,6 +150,74 @@ class AppState(context: Context) {
         persistVoiceProfiles()
     }
 
+    fun renameVoiceProfile(id: String, newName: String, gender: String? = null) {
+        val idx = voiceProfiles.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            val cur = voiceProfiles[idx]
+            voiceProfiles[idx] = cur.copy(
+                name = newName.trim().ifBlank { cur.name },
+                gender = gender ?: cur.gender,
+                isAutoNamed = false
+            )
+            persistVoiceProfiles()
+        }
+    }
+
+    fun recordAutoVoiceSample(
+        features: List<Float>,
+        threshold: Float = 0.87f
+    ): VoiceAutoLearner.TurnMatch {
+        if (features.isEmpty()) return VoiceAutoLearner.TurnMatch.Skipped
+        if (voiceProfiles.isEmpty()) {
+            val created = VoiceProfile(
+                id = "vp_${System.currentTimeMillis()}",
+                name = "Speaker 1",
+                sampleCount = 1,
+                features = features,
+                gender = "male",
+                isPrimary = true,
+                isAutoNamed = true
+            )
+            voiceProfiles.add(created)
+            persistVoiceProfiles()
+            return VoiceAutoLearner.TurnMatch.NewSpeaker(created)
+        }
+
+        var bestIdx = -1
+        var bestSim = -1f
+        voiceProfiles.forEachIndexed { idx, vp ->
+            val sim = VoiceAutoLearner.cosineSimilarity(features, vp.features)
+            if (sim > bestSim) {
+                bestSim = sim
+                bestIdx = idx
+            }
+        }
+        return if (bestIdx >= 0 && bestSim >= threshold) {
+            val cur = voiceProfiles[bestIdx]
+            val merged = VoiceAutoLearner.mergeSample(cur, features)
+            val updated = merged.sampleCount != cur.sampleCount
+            if (updated) {
+                voiceProfiles[bestIdx] = merged
+                persistVoiceProfiles()
+            }
+            VoiceAutoLearner.TurnMatch.Known(merged, updated)
+        } else {
+            val nextNum = voiceProfiles.size + 1
+            val created = VoiceProfile(
+                id = "vp_${System.currentTimeMillis()}",
+                name = "Speaker $nextNum",
+                sampleCount = 1,
+                features = features,
+                gender = "male",
+                isPrimary = false,
+                isAutoNamed = true
+            )
+            voiceProfiles.add(created)
+            persistVoiceProfiles()
+            VoiceAutoLearner.TurnMatch.NewSpeaker(created)
+        }
+    }
+
     private fun loadSettings(): AppSettings {
         val providerName = prefs.getString("ai_provider", AiProvider.OFFLINE.name) ?: AiProvider.OFFLINE.name
         val provider = try {
@@ -169,6 +241,8 @@ class AppState(context: Context) {
             voiceModel = prefs.getString("voice_model", "s3-pro-free") ?: "s3-pro-free",
             fishBitrateKbps = prefs.getInt("fish_bitrate_kbps", 128),
             fishVoiceLang = prefs.getString("fish_voice_lang", "en") ?: "en",
+            tutorGender = prefs.getString("tutor_gender", "male") ?: "male",
+            autoLearnVoices = prefs.getBoolean("auto_learn_voices", true),
             voiceId = prefs.getString("voice_id", "") ?: "",
             voiceName = prefs.getString("voice_name", "Default Voice") ?: "Default Voice",
             customVoiceUrl = prefs.getString("custom_voice_url", "") ?: "",
@@ -197,6 +271,8 @@ class AppState(context: Context) {
             .putString("voice_model", newSettings.voiceModel)
             .putInt("fish_bitrate_kbps", newSettings.fishBitrateKbps)
             .putString("fish_voice_lang", newSettings.fishVoiceLang)
+            .putString("tutor_gender", newSettings.tutorGender)
+            .putBoolean("auto_learn_voices", newSettings.autoLearnVoices)
             .putString("voice_id", newSettings.voiceId)
             .putString("voice_name", newSettings.voiceName)
             .putString("custom_voice_url", newSettings.customVoiceUrl)

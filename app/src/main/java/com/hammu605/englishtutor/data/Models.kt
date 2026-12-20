@@ -138,7 +138,9 @@ data class VoiceProfile(
     val name: String,
     val sampleCount: Int,
     val features: List<Float>, // averaged acoustic signature
-    val isPrimary: Boolean = false
+    val gender: String = "male", // "male" or "female"
+    val isPrimary: Boolean = false,
+    val isAutoNamed: Boolean = false
 )
 
 data class AppSettings(
@@ -151,6 +153,8 @@ data class AppSettings(
     val voiceModel: String = "s3-pro-free",
     val fishBitrateKbps: Int = 128,
     val fishVoiceLang: String = "en",
+    val tutorGender: String = "male", // "male" or "female"
+    val autoLearnVoices: Boolean = true,
     val voiceId: String = "",
     val voiceName: String = "Default Voice",
     val customVoiceUrl: String = "",

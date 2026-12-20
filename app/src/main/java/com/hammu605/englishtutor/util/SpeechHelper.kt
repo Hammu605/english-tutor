@@ -267,7 +267,8 @@ class SpeechHelper(private val context: Context) {
     fun startListening(
         languageCode: String = "en-IN",
         onResult: (String) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        onTurnEnvelope: ((List<Float>, Long) -> Unit)? = null
     ) {
         stopBargeInMonitor()
         stopSpeaking()
@@ -277,7 +278,8 @@ class SpeechHelper(private val context: Context) {
             onRms = { _rmsLevel.value = it },
             onPartial = { _partialText.value = it },
             onResult = onResult,
-            onError = onError
+            onError = onError,
+            onTurnEnvelope = onTurnEnvelope
         )
     }
 

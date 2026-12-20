@@ -26,12 +26,14 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -68,6 +70,7 @@ import com.hammu605.englishtutor.data.AiProvider
 import com.hammu605.englishtutor.data.AppState
 import com.hammu605.englishtutor.data.FishVoicePreset
 import com.hammu605.englishtutor.data.SmartTutorEngine
+import com.hammu605.englishtutor.data.VoiceAutoLearner
 import com.hammu605.englishtutor.data.VoiceProfile
 import com.hammu605.englishtutor.data.VoiceProvider
 import com.hammu605.englishtutor.ui.theme.AmberAccent
@@ -120,6 +123,11 @@ fun SettingsScreen(
     var voiceModel by remember { mutableStateOf(appState.settings.voiceModel.ifBlank { "s3-pro-free" }) }
     var fishBitrate by remember { mutableStateOf(appState.settings.fishBitrateKbps) }
     var fishVoiceLang by remember { mutableStateOf(appState.settings.fishVoiceLang.ifBlank { "en" }) }
+    var tutorGender by remember { mutableStateOf(appState.settings.tutorGender.ifBlank { "male" }) }
+    var autoLearnVoices by remember { mutableStateOf(appState.settings.autoLearnVoices) }
+    var editingProfile by remember { mutableStateOf<VoiceProfile?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var renameGender by remember { mutableStateOf("male") }
     var voiceId by remember { mutableStateOf(appState.settings.voiceId) }
     var voiceName by remember { mutableStateOf(appState.settings.voiceName) }
     var customVoiceUrl by remember { mutableStateOf(appState.settings.customVoiceUrl) }
@@ -155,6 +163,8 @@ fun SettingsScreen(
         voiceModel = voiceModel,
         fishBitrateKbps = fishBitrate,
         fishVoiceLang = fishVoiceLang,
+        tutorGender = tutorGender,
+        autoLearnVoices = autoLearnVoices,
         voiceId = voiceId,
         voiceName = voiceName,
         customVoiceUrl = customVoiceUrl,
@@ -270,7 +280,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Tune,
                             tint = TextSecondary,
                             title = "General",
-                            subtitle = "Humanizer ${if (humanizerEnabled) "ON" else "OFF"} • v2.2.0-test.1"
+                            subtitle = "Humanizer ${if (humanizerEnabled) "ON" else "OFF"} • v2.2.0-test.2"
                         ) { page = SettingsPage.GENERAL }
                     }
                 }
@@ -544,6 +554,9 @@ fun SettingsScreen(
                                                         onClick = {
                                                             voiceId = preset.id
                                                             voiceName = preset.title
+                                                            VoiceAutoLearner.inferGenderFromVoiceTitle(preset.title)?.let {
+                                                                tutorGender = it
+                                                            }
                                                         },
                                                         label = { Text(preset.title.take(18), fontSize = 11.sp) }
                                                     )
@@ -603,7 +616,21 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Tutor Voice Gender (Hindi/Hinglish)", style = MaterialTheme.typography.titleMedium)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(listOf("male" to "Male (kar raha hoon)", "female" to "Female (kar rahi hoon)")) { (g, label) ->
+                                        FilterChip(
+                                            selected = tutorGender == g,
+                                            onClick = { tutorGender = g },
+                                            label = { Text(label, fontSize = 12.sp) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = PurpleDim,
+                                                selectedLabelColor = PurplePrimary
+                                            )
+                                        )
+                                    }
+                                }
                                 Text("Speech Speed: ${"%.1f".format(speed)}x", style = MaterialTheme.typography.bodyLarge)
                                 Slider(value = speed, onValueChange = { speed = it }, valueRange = 0.7f..1.3f)
                             }
@@ -670,8 +697,92 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Add Voice Profile", style = MaterialTheme.typography.titleMedium)
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ToggleRow("Auto-learn voices during calls", autoLearnVoices) { autoLearnVoices = it }
+                                Text(
+                                    "Collects up to 7 samples automatically while you talk. Tap a speaker below to rename or set Male/Female.",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    if (appState.voiceProfiles.isEmpty()) {
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = CardDark),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "No voices learned yet. Start a call and speak naturally—profiles appear here automatically.",
+                                    modifier = Modifier.padding(16.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    items(appState.voiceProfiles, key = { it.id }) { vp ->
+                        Surface(
+                            color = CardDark,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Person, null, tint = if (vp.isPrimary) AmberAccent else PurplePrimary)
+                                    Column {
+                                        Text(
+                                            if (vp.isPrimary) "${vp.name} (Primary)" else vp.name,
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        Text(
+                                            "${vp.sampleCount}/${VoiceAutoLearner.MAX_AUTO_SAMPLES} samples • ${vp.gender.replaceFirstChar { it.uppercaseChar() }}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (vp.isAutoNamed) AmberAccent else MintAccent
+                                        )
+                                    }
+                                }
+                                Row {
+                                    IconButton(onClick = {
+                                        editingProfile = vp
+                                        renameText = vp.name
+                                        renameGender = vp.gender
+                                    }) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Rename", tint = PurplePrimary)
+                                    }
+                                    if (!vp.isPrimary) {
+                                        IconButton(onClick = { appState.setPrimaryProfile(vp.id) }) {
+                                            Icon(Icons.Default.Star, contentDescription = "Primary", tint = AmberAccent)
+                                        }
+                                    }
+                                    IconButton(onClick = { appState.deleteVoiceProfile(vp.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = CoralAccent)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Optional: Manual Sample", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
                                 OutlinedTextField(
                                     value = profileName,
                                     onValueChange = { profileName = it },
@@ -701,13 +812,13 @@ fun SettingsScreen(
                                             }
                                         },
                                         enabled = !isRecordingSample && recordedSamples.size < 6,
-                                        colors = ButtonDefaults.buttonColors(containerColor = MintDim, contentColor = MintAccent),
+                                        colors = ButtonDefaults.buttonColors(containerColor = CardElevated, contentColor = TextPrimary),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Default.Mic, null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(if (isRecordingSample) "Recording…" else "Record (${recordedSamples.size}/6)", fontSize = 12.sp)
+                                        Text(if (isRecordingSample) "Recording…" else "Add (${recordedSamples.size}/6)", fontSize = 12.sp)
                                     }
                                     Button(
                                         onClick = {
@@ -717,7 +828,9 @@ fun SettingsScreen(
                                                 name = profileName.trim(),
                                                 sampleCount = recordedSamples.size,
                                                 features = avg,
-                                                isPrimary = appState.voiceProfiles.isEmpty()
+                                                gender = renameGender,
+                                                isPrimary = appState.voiceProfiles.isEmpty(),
+                                                isAutoNamed = false
                                             )
                                             appState.saveVoiceProfile(profile)
                                             enrollStatus = "Saved ${profile.name}"
@@ -734,38 +847,6 @@ fun SettingsScreen(
                                 }
                                 if (enrollStatus.isNotBlank()) {
                                     Text(enrollStatus, style = MaterialTheme.typography.labelMedium, color = MintAccent)
-                                }
-                            }
-                        }
-                    }
-
-                    items(appState.voiceProfiles, key = { it.id }) { vp ->
-                        Surface(
-                            color = CardDark,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Icon(Icons.Default.Person, null, tint = if (vp.isPrimary) AmberAccent else PurplePrimary)
-                                    Column {
-                                        Text(if (vp.isPrimary) "${vp.name} (Primary)" else vp.name, style = MaterialTheme.typography.titleMedium)
-                                        Text("${vp.sampleCount} samples", style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
-                                Row {
-                                    if (!vp.isPrimary) {
-                                        IconButton(onClick = { appState.setPrimaryProfile(vp.id) }) {
-                                            Icon(Icons.Default.Star, contentDescription = "Primary", tint = AmberAccent)
-                                        }
-                                    }
-                                    IconButton(onClick = { appState.deleteVoiceProfile(vp.id) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = CoralAccent)
-                                    }
                                 }
                             }
                         }
@@ -797,7 +878,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("English Tutor v2.2.0-test.1", style = MaterialTheme.typography.titleMedium)
+                                Text("English Tutor v2.2.0-test.2", style = MaterialTheme.typography.titleMedium)
                                 Text("Same-key signing active — future updates install directly over this app.", style = MaterialTheme.typography.bodyMedium)
                                 Spacer(Modifier.height(4.dp))
                                 TextButton(onClick = {
@@ -812,6 +893,51 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    editingProfile?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editingProfile = null },
+            containerColor = CardDark,
+            title = { Text("Edit Voice Profile", color = TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        label = { Text("Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("male" to "Male", "female" to "Female")) { (g, label) ->
+                            FilterChip(
+                                selected = renameGender == g,
+                                onClick = { renameGender = g },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PurpleDim,
+                                    selectedLabelColor = PurplePrimary
+                                )
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        appState.renameVoiceProfile(target.id, renameText, renameGender)
+                        onNotify("Updated ${renameText.trim().ifBlank { target.name }}")
+                        editingProfile = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingProfile = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -850,6 +976,51 @@ private fun SettingsHubRow(
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextSecondary)
         }
     }
+
+    editingProfile?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editingProfile = null },
+            containerColor = CardDark,
+            title = { Text("Edit Voice Profile", color = TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        label = { Text("Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("male" to "Male", "female" to "Female")) { (g, label) ->
+                            FilterChip(
+                                selected = renameGender == g,
+                                onClick = { renameGender = g },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PurpleDim,
+                                    selectedLabelColor = PurplePrimary
+                                )
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        appState.renameVoiceProfile(target.id, renameText, renameGender)
+                        onNotify("Updated ${renameText.trim().ifBlank { target.name }}")
+                        editingProfile = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingProfile = null }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -865,6 +1036,51 @@ private fun StatusRow(label: String, ok: Boolean, detail: String) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = TextPrimary)
             Text(detail, style = MaterialTheme.typography.labelMedium, color = if (ok) MintAccent else AmberAccent, maxLines = 1)
         }
+    }
+
+    editingProfile?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editingProfile = null },
+            containerColor = CardDark,
+            title = { Text("Edit Voice Profile", color = TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        label = { Text("Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf("male" to "Male", "female" to "Female")) { (g, label) ->
+                            FilterChip(
+                                selected = renameGender == g,
+                                onClick = { renameGender = g },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = PurpleDim,
+                                    selectedLabelColor = PurplePrimary
+                                )
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        appState.renameVoiceProfile(target.id, renameText, renameGender)
+                        onNotify("Updated ${renameText.trim().ifBlank { target.name }}")
+                        editingProfile = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingProfile = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 

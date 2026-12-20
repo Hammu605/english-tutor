@@ -14,6 +14,8 @@ import android.speech.SpeechRecognizer
 class SpeechRecognizerController(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
     private var lastPartialCaptured = ""
+    private val turnRmsHistory = mutableListOf<Float>()
+    private var turnStartMs = 0L
 
     fun start(
         languageCode: String = "en-IN",
@@ -21,7 +23,8 @@ class SpeechRecognizerController(private val context: Context) {
         onRms: (Float) -> Unit,
         onPartial: (String) -> Unit,
         onResult: (String) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        onTurnEnvelope: ((List<Float>, Long) -> Unit)? = null
     ) {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             onError("Speech recognition is not available on this device.")
@@ -37,12 +40,18 @@ class SpeechRecognizerController(private val context: Context) {
                     onListeningChanged(true)
                     onPartial("")
                     lastPartialCaptured = ""
+                    turnRmsHistory.clear()
+                    turnStartMs = System.currentTimeMillis()
                 }
 
-                override fun onBeginningOfSpeech() {}
+                override fun onBeginningOfSpeech() {
+                    turnStartMs = System.currentTimeMillis()
+                }
 
                 override fun onRmsChanged(rmsdB: Float) {
-                    onRms(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+                    val norm = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                    if (turnRmsHistory.size < 180) turnRmsHistory.add(norm)
+                    onRms(norm)
                 }
 
                 override fun onBufferReceived(buffer: ByteArray?) {}
@@ -88,8 +97,13 @@ class SpeechRecognizerController(private val context: Context) {
                     }.trim()
                     lastPartialCaptured = ""
                     onPartial("")
-                    if (chosen.isNotBlank()) onResult(chosen)
-                    else onError("No speech detected.")
+                    if (chosen.isNotBlank()) {
+                        val dur = (System.currentTimeMillis() - turnStartMs).coerceAtLeast(0L)
+                        onTurnEnvelope?.invoke(turnRmsHistory.toList(), dur)
+                        onResult(chosen)
+                    } else {
+                        onError("No speech detected.")
+                    }
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
