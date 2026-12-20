@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -108,6 +110,8 @@ fun SpeakScreen(
     var isThinking by remember { mutableStateOf(false) }
     var lastLatencyMs by remember { mutableStateOf<Long?>(null) }
     var wasInterrupted by remember { mutableStateOf(false) }
+    var interruptedRemainder by remember { mutableStateOf<String?>(null) }
+    var currentSpokenText by remember { mutableStateOf<String?>(null) }
     var consecutiveNoiseCount by remember { mutableIntStateOf(0) }
     var lastNoisePromptAt by remember { mutableStateOf(0L) }
     var lastTurnRms by remember { mutableStateOf<List<Float>>(emptyList()) }
@@ -227,10 +231,28 @@ fun SpeakScreen(
                     val isSilenceOrNoise = err.contains("No speech", ignoreCase = true) ||
                         err.contains("hear speech clearly", ignoreCase = true) ||
                         err.contains("busy", ignoreCase = true)
-                    if (isCallMode && autoHandsFree && isSilenceOrNoise) {
+                    // If user triggered barge-in by accident and didn't say anything new, resume the interrupted AI sentence!
+                    val resumeText = interruptedRemainder
+                    if (isCallMode && wasInterrupted && !resumeText.isNullOrBlank() && isSilenceOrNoise) {
+                        interruptedRemainder = null
+                        wasInterrupted = false
+                        speechHelper.speak(
+                            text = resumeText,
+                            settings = appState.settings,
+                            earpieceMode = isEarpieceMode,
+                            onDone = {
+                                if (autoHandsFree && !isMuted) {
+                                    scope.launch {
+                                        delay(80L)
+                                        if (isCallMode && !isListening && !isSpeaking) startMicListen()
+                                    }
+                                }
+                            }
+                        )
+                    } else if (isCallMode && autoHandsFree && isSilenceOrNoise) {
                         // Silently re-arm continuous mic during call
                         scope.launch {
-                            delay(if (err.contains("busy", ignoreCase = true)) 700L else 350L)
+                            delay(if (err.contains("busy", ignoreCase = true)) 700L else 180L)
                             if (isCallMode && !isListening && !isSpeaking && !isThinking) {
                                 startMicListen()
                             }
@@ -248,8 +270,9 @@ fun SpeakScreen(
         if (isCallMode && isSpeaking && appState.settings.bargeInEnabled) {
             speechHelper.startBargeInMonitor(earpieceMode = isEarpieceMode) {
                 wasInterrupted = true
+                interruptedRemainder = currentSpokenText
                 scope.launch {
-                    delay(120L)
+                    delay(100L)
                     if (isCallMode && !isListening && !isThinking) {
                         startMicListen()
                     }
@@ -324,84 +347,171 @@ fun SpeakScreen(
             val historySnapshot = messages.dropLast(1).takeLast(10)
             val summarySnapshot = appState.getChatSummary(selectedScenario.id)
             val needLong = SmartTutorEngine.wantsLongReply(text)
+            val useParallelReaction = isCallMode &&
+                appState.settings.fastCallReplies &&
+                appState.settings.aiProvider != com.hammu605.englishtutor.data.AiProvider.OFFLINE &&
+                appState.settings.apiKey.isNotBlank()
+            val hindiMode = appState.settings.micLanguage.startsWith("hi", ignoreCase = true)
+
+            interruptedRemainder = null
+            wasInterrupted = false
+
             scope.launch {
                 val startAt = System.currentTimeMillis()
-                val (reply, feedback) = SmartTutorEngine.generateReply(
-                    userText = text,
-                    scenario = selectedScenario,
-                    turnIndex = turnIndex,
-                    settings = appState.settings,
-                    speakerName = activeSpeakerName,
-                    callerGender = activeCallerGender,
-                    askForUnknownName = askUnknownNow,
-                    fastCallMode = isCallMode && appState.settings.fastCallReplies,
-                    recentHistory = historySnapshot,
-                    rollingSummary = summarySnapshot
-                )
-                lastLatencyMs = System.currentTimeMillis() - startAt
-                turnIndex++
-                val idx = messages.indexOfFirst { it.id == userMsgId }
-                if (idx >= 0) {
-                    messages[idx] = messages[idx].copy(feedback = feedback)
+                // Start Cloud AI reply in parallel immediately
+                val mainReplyDeferred = async {
+                    SmartTutorEngine.generateReply(
+                        userText = text,
+                        scenario = selectedScenario,
+                        turnIndex = turnIndex,
+                        settings = appState.settings,
+                        speakerName = activeSpeakerName,
+                        callerGender = activeCallerGender,
+                        askForUnknownName = askUnknownNow,
+                        fastCallMode = isCallMode && appState.settings.fastCallReplies,
+                        recentHistory = historySnapshot,
+                        rollingSummary = summarySnapshot
+                    )
                 }
-                val tutorMsgId = System.currentTimeMillis() + 1
-                messages.add(ChatMessage(id = tutorMsgId, isUser = false, text = reply))
-                appState.persistChatMessages(selectedScenario.id, messages)
-                appState.recordSpeakingTurn(
-                    wordCount = wordCount,
-                    grammarQuality = feedback.score
-                )
-                isThinking = false
 
-                // If user asked for a longer/detailed reply, fetch chunk 2 in background while chunk 1 plays!
-                val chunk2Deferred = if (needLong) {
-                    async {
-                        SmartTutorEngine.generateChunkedContinuation(
-                            userText = text,
-                            firstChunk = reply,
-                            scenario = selectedScenario,
-                            settings = appState.settings
-                        )
-                    }
-                } else null
+                // 0ms Instant Reaction in Call Mode while Cloud AI thinks in parallel!
+                if (useParallelReaction) {
+                    val reaction = SmartTutorEngine.instantReaction(text, hindiMode)
+                    currentSpokenText = reaction
+                    speechHelper.speak(
+                        text = reaction,
+                        settings = appState.settings,
+                        earpieceMode = isCallMode && isEarpieceMode,
+                        onDone = {
+                            scope.launch {
+                                val (reply, feedback) = mainReplyDeferred.await()
+                                lastLatencyMs = System.currentTimeMillis() - startAt
+                                turnIndex++
+                                val idx = messages.indexOfFirst { it.id == userMsgId }
+                                if (idx >= 0) messages[idx] = messages[idx].copy(feedback = feedback)
+                                val tutorMsgId = System.currentTimeMillis() + 1
+                                messages.add(ChatMessage(id = tutorMsgId, isUser = false, text = "$reaction $reply"))
+                                appState.persistChatMessages(selectedScenario.id, messages)
+                                appState.recordSpeakingTurn(wordCount = wordCount, grammarQuality = feedback.score)
+                                isThinking = false
 
-                speechHelper.speak(
-                    text = reply,
-                    settings = appState.settings,
-                    earpieceMode = isCallMode && isEarpieceMode,
-                    onError = { err -> onNotify(err) },
-                    onDone = {
-                        scope.launch {
-                            val chunk2 = if (!wasInterrupted) chunk2Deferred?.await() else null
-                            if (!chunk2.isNullOrBlank() && !wasInterrupted) {
-                                val tIdx = messages.indexOfFirst { it.id == tutorMsgId }
-                                if (tIdx >= 0) {
-                                    messages[tIdx] = messages[tIdx].copy(text = "$reply $chunk2")
-                                    appState.persistChatMessages(selectedScenario.id, messages)
-                                }
-                                speechHelper.speak(
-                                    text = chunk2,
-                                    settings = appState.settings,
-                                    earpieceMode = isCallMode && isEarpieceMode,
-                                    onError = { err -> onNotify(err) },
-                                    onDone = {
-                                        if (isCallMode && autoHandsFree && !wasInterrupted) {
+                                if (!wasInterrupted) {
+                                    currentSpokenText = reply
+                                    val chunk2Deferred = if (needLong) {
+                                        async {
+                                            SmartTutorEngine.generateChunkedContinuation(
+                                                userText = text,
+                                                firstChunk = reply,
+                                                scenario = selectedScenario,
+                                                settings = appState.settings
+                                            )
+                                        }
+                                    } else null
+
+                                    speechHelper.speak(
+                                        text = reply,
+                                        settings = appState.settings,
+                                        earpieceMode = isCallMode && isEarpieceMode,
+                                        onError = { err -> onNotify(err) },
+                                        onDone = {
                                             scope.launch {
-                                                delay(80L)
-                                                if (isCallMode && !isListening && !isSpeaking) startMicListen()
+                                                val chunk2 = if (!wasInterrupted) chunk2Deferred?.await() else null
+                                                if (!chunk2.isNullOrBlank() && !wasInterrupted) {
+                                                    val tIdx = messages.indexOfFirst { it.id == tutorMsgId }
+                                                    if (tIdx >= 0) {
+                                                        messages[tIdx] = messages[tIdx].copy(text = "$reaction $reply $chunk2")
+                                                        appState.persistChatMessages(selectedScenario.id, messages)
+                                                    }
+                                                    currentSpokenText = chunk2
+                                                    speechHelper.speak(
+                                                        text = chunk2,
+                                                        settings = appState.settings,
+                                                        earpieceMode = isCallMode && isEarpieceMode,
+                                                        onDone = {
+                                                            if (isCallMode && autoHandsFree && !wasInterrupted) {
+                                                                scope.launch {
+                                                                    delay(80L)
+                                                                    if (isCallMode && !isListening && !isSpeaking) startMicListen()
+                                                                }
+                                                            }
+                                                        }
+                                                    )
+                                                } else if (isCallMode && autoHandsFree && !wasInterrupted) {
+                                                    delay(80L)
+                                                    if (isCallMode && !isListening && !isSpeaking) startMicListen()
+                                                }
                                             }
                                         }
-                                    }
-                                )
-                            } else if (isCallMode && autoHandsFree && !wasInterrupted) {
-                                delay(80L)
-                                if (isCallMode && !isListening && !isSpeaking) {
-                                    startMicListen()
+                                    )
                                 }
                             }
                         }
+                    )
+                } else {
+                    val (reply, feedback) = mainReplyDeferred.await()
+                    lastLatencyMs = System.currentTimeMillis() - startAt
+                    turnIndex++
+                    val idx = messages.indexOfFirst { it.id == userMsgId }
+                    if (idx >= 0) {
+                        messages[idx] = messages[idx].copy(feedback = feedback)
                     }
-                )
+                    val tutorMsgId = System.currentTimeMillis() + 1
+                    messages.add(ChatMessage(id = tutorMsgId, isUser = false, text = reply))
+                    appState.persistChatMessages(selectedScenario.id, messages)
+                    appState.recordSpeakingTurn(wordCount = wordCount, grammarQuality = feedback.score)
+                    isThinking = false
+                    currentSpokenText = reply
+
+                    val chunk2Deferred = if (needLong) {
+                        async {
+                            SmartTutorEngine.generateChunkedContinuation(
+                                userText = text,
+                                firstChunk = reply,
+                                scenario = selectedScenario,
+                                settings = appState.settings
+                            )
+                        }
+                    } else null
+
+                    speechHelper.speak(
+                        text = reply,
+                        settings = appState.settings,
+                        earpieceMode = isCallMode && isEarpieceMode,
+                        onError = { err -> onNotify(err) },
+                        onDone = {
+                            scope.launch {
+                                val chunk2 = if (!wasInterrupted) chunk2Deferred?.await() else null
+                                if (!chunk2.isNullOrBlank() && !wasInterrupted) {
+                                    val tIdx = messages.indexOfFirst { it.id == tutorMsgId }
+                                    if (tIdx >= 0) {
+                                        messages[tIdx] = messages[tIdx].copy(text = "$reply $chunk2")
+                                        appState.persistChatMessages(selectedScenario.id, messages)
+                                    }
+                                    currentSpokenText = chunk2
+                                    speechHelper.speak(
+                                        text = chunk2,
+                                        settings = appState.settings,
+                                        earpieceMode = isCallMode && isEarpieceMode,
+                                        onError = { err -> onNotify(err) },
+                                        onDone = {
+                                            if (isCallMode && autoHandsFree && !wasInterrupted) {
+                                                scope.launch {
+                                                    delay(80L)
+                                                    if (isCallMode && !isListening && !isSpeaking) startMicListen()
+                                                }
+                                            }
+                                        }
+                                    )
+                                } else if (isCallMode && autoHandsFree && !wasInterrupted) {
+                                    delay(80L)
+                                    if (isCallMode && !isListening && !isSpeaking) {
+                                        startMicListen()
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -515,11 +625,17 @@ fun SpeakScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.height(74.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
                         text = if (!primarySpeakerName.isNullOrBlank()) "${selectedScenario.title} • $primarySpeakerName" else selectedScenario.title,
                         style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(timerText, style = MaterialTheme.typography.labelLarge, color = MintAccent)
@@ -545,9 +661,9 @@ fun SpeakScreen(
                     )
                 }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    GlowingTutorOrb(isListening = isListening, isSpeaking = isSpeaking, size = 170.dp) {
-                        Text(selectedScenario.emoji, fontSize = 48.sp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    GlowingTutorOrb(isListening = isListening, isSpeaking = isSpeaking, size = 165.dp) {
+                        Text(selectedScenario.emoji, fontSize = 46.sp)
                     }
                     AudioWaveformBars(
                         isActive = (isListening || isSpeaking) && !isMuted,
@@ -556,12 +672,21 @@ fun SpeakScreen(
                         barCount = 13,
                         maxHeight = 36.dp
                     )
-                    Text(
-                        text = if (partialText.isNotBlank()) partialText else lastTutor,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (partialText.isNotBlank()) MintAccent else TextPrimary,
-                        maxLines = 3
-                    )
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(92.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (partialText.isNotBlank()) partialText else lastTutor,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (partialText.isNotBlank()) MintAccent else TextPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {

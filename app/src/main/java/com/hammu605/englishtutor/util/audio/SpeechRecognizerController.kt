@@ -2,7 +2,10 @@ package com.hammu605.englishtutor.util.audio
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -16,9 +19,26 @@ class SpeechRecognizerController(private val context: Context) {
     private var lastPartialCaptured = ""
     private val turnRmsHistory = mutableListOf<Float>()
     private var turnStartMs = 0L
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Suppress("DEPRECATION")
+    private fun suppressStartBeepTemporarily() {
+        try {
+            audioManager.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_MUTE, 0)
+            audioManager.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0)
+            mainHandler.postDelayed({
+                try {
+                    audioManager.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_UNMUTE, 0)
+                    audioManager.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0)
+                } catch (_: Exception) {}
+            }, 350L)
+        } catch (_: Exception) {}
+    }
 
     fun start(
         languageCode: String = "en-IN",
+        suppressBeep: Boolean = true,
         onListeningChanged: (Boolean) -> Unit,
         onRms: (Float) -> Unit,
         onPartial: (String) -> Unit,
@@ -130,6 +150,7 @@ class SpeechRecognizerController(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1700L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L)
             }
+            if (suppressBeep) suppressStartBeepTemporarily()
             recognizer?.startListening(intent)
         } catch (e: Exception) {
             onListeningChanged(false)

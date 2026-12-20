@@ -52,31 +52,31 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.4.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.5.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.4.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.5.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.4
-          path: English-Tutor-v2.2.0-test.4.apk
+          name: English-Tutor-v2.2.0-test.5
+          path: English-Tutor-v2.2.0-test.5.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.4
+      - name: Create GitHub Prerelease v2.2.0-test.5
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.4
-          name: "English Tutor v2.2.0-test.4 (testing)"
+          tag_name: v2.2.0-test.5
+          name: "English Tutor v2.2.0-test.5 (testing)"
           body: |
-            **Testing branch — Step 2 (`v2.2.0-test.4`)** — same permanent signing key, updates directly over `v2.2.0-test.3` (`main` untouched).
+            **Testing branch (`v2.2.0-test.5`)** — same permanent signing key, updates directly over `v2.2.0-test.4` (`main` untouched).
 
-            ### Step 2 Changes
-            - **Persistent Chats (`ChatMemoryStore.kt`):** Chats now save automatically per scenario across tab switches, Settings visits, and app restarts (with a 1-tap New Chat refresh button).
-            - **Fixed Speaker Separation:** Replaced scale-blind cosine similarity with weighted L1 distance + max-feature-gap + Hindi/English speech gender detection (`bol rahi` / `kar rahi`) so a female speaker no longer merges into a male profile.
-            - **Friend Chat + Rolling Memory + Chunked Long Replies:** Passes 10-turn context + rolling summary + Reaction & Follow-up Hook rule (never repeats questions!). When you ask for details/longer replies, speaks chunk 1 immediately while generating chunk 2 in the background.
-            - **Zero-Gap Call Mic:** Cut post-TTS mic delay from `350ms` down to `80ms`.
-          files: English-Tutor-v2.2.0-test.4.apk
+            ### What's New
+            - **XDailyDialog Corpus (`daily_dialog_pack.json`):** Bundled 120 real conversation starters & 360 multi-turn pairs so offline replies are rich, varied, and human.
+            - **0ms Instant Reaction + Parallel Follow-up:** Speaks a natural 1-second reaction at 0ms while Cloud AI generates the follow-up in parallel — zero dead air!
+            - **No-Beep Mic + Resume Interrupted AI:** Suppresses Android's `SpeechRecognizer` start chime during calls, and if an accidental sound interrupts the AI without real words, automatically resumes what the AI was saying.
+            - **Fixed Call Screen Layout Jump & Name Filter:** Locked header & caption heights so the Orb and buttons never shift up/down; blocked phrases like *"Kaise Ho"* from saving as a speaker's name.
+          files: English-Tutor-v2.2.0-test.5.apk
           draft: false
           prerelease: true

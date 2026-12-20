@@ -90,11 +90,13 @@ object OfflineBrain {
                 "Hi! Ready ho ${scenario.title.lowercase()} ke liye? Apna pehla sentence bolo."
             )
         } else {
-            listOf(
+            mutableListOf(
                 scenario.opener,
                 "Hey, ready for ${scenario.title.lowercase()}? Jump in whenever you're set.",
                 "Hi! Let's try ${scenario.title.lowercase()}. How would you start?"
-            )
+            ).apply {
+                DailyDialogCorpus.pickStarter()?.let { add(it) }
+            }
         }
         return pickFresh(pool)
     }
@@ -228,7 +230,8 @@ object OfflineBrain {
             "Good point! How do your friends usually react to that?",
             "Sounds solid. Quick question—what's one goal you're excited about this week?"
         )
-        val raw = pickFresh(topicPool ?: generalPool)
+        val corpusReply = if (topicPool == null) DailyDialogCorpus.findBestReply(userText) else null
+        val raw = corpusReply ?: pickFresh(topicPool ?: generalPool)
         return if (who.isNotEmpty() && !raw.startsWith(who)) "$who${raw.replaceFirstChar { it.lowercaseChar() }}" else raw
     }
 

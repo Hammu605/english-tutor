@@ -103,7 +103,9 @@ object VoiceAutoLearner {
         "fine", "good", "okay", "ok", "yes", "yeah", "yep", "no", "nope", "hey", "hi", "hello",
         "tired", "busy", "happy", "here", "ready", "going", "doing", "sorry", "back", "late",
         "not", "just", "very", "the", "a", "an", "thanks", "thank", "please", "what", "how",
-        "why", "when", "where", "who", "haan", "nahi", "theek", "accha", "acha", "mera", "main"
+        "why", "when", "where", "who", "haan", "nahi", "theek", "thik", "accha", "acha", "mera", "main",
+        "kaise", "kaisi", "kya", "haal", "chal", "batao", "suno", "bhai", "yaar", "dost",
+        "morning", "evening", "night", "namaste", "sat", "sri", "akal", "ho", "hain", "hoon"
     )
 
     fun tutorAskedForName(tutorMessage: String): Boolean {

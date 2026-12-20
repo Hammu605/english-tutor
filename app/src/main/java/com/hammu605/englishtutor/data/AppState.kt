@@ -7,10 +7,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.hammu605.englishtutor.data.ai.DailyDialogCorpus
 import org.json.JSONArray
 import org.json.JSONObject
 
 class AppState(context: Context) {
+    init {
+        DailyDialogCorpus.init(context.applicationContext)
+    }
+
     private val prefs: SharedPreferences =
         context.getSharedPreferences("english_tutor_prefs", Context.MODE_PRIVATE)
 

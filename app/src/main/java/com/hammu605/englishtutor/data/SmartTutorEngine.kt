@@ -45,6 +45,26 @@ object SmartTutorEngine {
         }
     }
 
+    fun instantReaction(userText: String, hindiMode: Boolean): String {
+        val lower = userText.lowercase()
+        val pool = if (hindiMode) {
+            when {
+                lower.contains("?") -> listOf("Haan, dekho!", "Achha sawal hai!", "Suno!")
+                lower.contains("tired") || lower.contains("thak") || lower.contains("busy") -> listOf("Ohho!", "Arre!", "Samajh sakta hoon!")
+                lower.contains("happy") || lower.contains("good") || lower.contains("great") -> listOf("Wah!", "Kya baat hai!", "Bahut badhiya!")
+                else -> listOf("Achha!", "Haan!", "Sahi hai!", "Oh, achha!")
+            }
+        } else {
+            when {
+                lower.contains("?") -> listOf("Good question!", "Oh, let's see!", "Hmm, well—")
+                lower.contains("tired") || lower.contains("busy") || lower.contains("bad") || lower.contains("hard") -> listOf("Oh man!", "Ah, I get that.", "Yeah, fair enough.")
+                lower.contains("happy") || lower.contains("great") || lower.contains("awesome") || lower.contains("won") -> listOf("Oh nice!", "Love that!", "No way, awesome!")
+                else -> listOf("Gotcha!", "Oh really?", "Right!", "Makes sense!", "Interesting!")
+            }
+        }
+        return pool[kotlin.random.Random.nextInt(pool.size)]
+    }
+
     fun wantsLongReply(userText: String): Boolean {
         val lower = userText.lowercase()
         return listOf(
@@ -166,7 +186,7 @@ object SmartTutorEngine {
             append("You are a close friend & English practice partner (${scenario.role} in ${scenario.title}) on a live call. ")
             if (!speakerName.isNullOrBlank()) append("Caller: $speakerName. ")
             append("${genderInstruction(settings.tutorGender, callerGender)} ")
-            append("$langRule Use Reaction + Follow-up Hook: react warmly in 1 short line, then ask 1 engaging follow-up question or spark a fresh angle (20-30 words max). ")
+            append("$langRule Give a natural answer/comment + 1 engaging follow-up question (18-28 words max). Do NOT start with a generic filler reaction like 'Oh nice!' or 'Gotcha!'. ")
             append("Never repeat a question or phrase you already used in Recent.$unknownRule No markdown, JSON, or lists. ")
             if (settings.humanizerEnabled) append(Humanizer.PROMPT_GUIDE)
             if (rollingSummary.isNotBlank()) append("\nMemory: $rollingSummary")
