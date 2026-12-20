@@ -52,31 +52,30 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.5.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.6.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.5.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.6.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.5
-          path: English-Tutor-v2.2.0-test.5.apk
+          name: English-Tutor-v2.2.0-test.6
+          path: English-Tutor-v2.2.0-test.6.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.5
+      - name: Create GitHub Prerelease v2.2.0-test.6
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.5
-          name: "English Tutor v2.2.0-test.5 (testing)"
+          tag_name: v2.2.0-test.6
+          name: "English Tutor v2.2.0-test.6 (testing)"
           body: |
-            **Testing branch (`v2.2.0-test.5`)** — same permanent signing key, updates directly over `v2.2.0-test.4` (`main` untouched).
+            **Testing branch (`v2.2.0-test.6`)** — same permanent signing key, updates directly over `v2.2.0-test.5` (`main` untouched).
 
             ### What's New
-            - **XDailyDialog Corpus (`daily_dialog_pack.json`):** Bundled 120 real conversation starters & 360 multi-turn pairs so offline replies are rich, varied, and human.
-            - **0ms Instant Reaction + Parallel Follow-up:** Speaks a natural 1-second reaction at 0ms while Cloud AI generates the follow-up in parallel — zero dead air!
-            - **No-Beep Mic + Resume Interrupted AI:** Suppresses Android's `SpeechRecognizer` start chime during calls, and if an accidental sound interrupts the AI without real words, automatically resumes what the AI was saying.
-            - **Fixed Call Screen Layout Jump & Name Filter:** Locked header & caption heights so the Orb and buttons never shift up/down; blocked phrases like *"Kaise Ho"* from saving as a speaker's name.
-          files: English-Tutor-v2.2.0-test.5.apk
+            - **AntiGem-Inspired Living Voice Orb (`LivingVoiceOrb.kt`):** 60fps Canvas-drawn concentric glowing orb with orbiting progress arc and organic reactive layers that smoothly shift color for Listening, Speaking, and Thinking.
+            - **Captions (CC) Toggle:** Show/hide live captions right from the Call Screen control bar.
+            - **Hardware AutomaticGainControl (AGC):** Added `AutomaticGainControl` alongside `AcousticEchoCanceler` and `NoiseSuppressor` inside `BargeInMonitor.kt` (matching AntiGem's `AgyVoiceCall` audio stack) for clearer, more reliable interruption detection.
+          files: English-Tutor-v2.2.0-test.6.apk
           draft: false
           prerelease: true

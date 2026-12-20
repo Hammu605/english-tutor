@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,7 @@ class BargeInMonitor(private val scope: CoroutineScope) {
             var recorder: AudioRecord? = null
             var aec: AcousticEchoCanceler? = null
             var ns: NoiseSuppressor? = null
+            var agc: AutomaticGainControl? = null
             try {
                 recorder = AudioRecord(
                     MediaRecorder.AudioSource.VOICE_COMMUNICATION,
@@ -64,6 +66,9 @@ class BargeInMonitor(private val scope: CoroutineScope) {
                 }
                 if (NoiseSuppressor.isAvailable()) {
                     ns = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+                }
+                if (AutomaticGainControl.isAvailable()) {
+                    agc = AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = true }
                 }
 
                 recorder.startRecording()
@@ -99,6 +104,7 @@ class BargeInMonitor(private val scope: CoroutineScope) {
                 try {
                     aec?.release()
                     ns?.release()
+                    agc?.release()
                     recorder?.stop()
                     recorder?.release()
                 } catch (_: Exception) {

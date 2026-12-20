@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
@@ -71,7 +72,7 @@ import com.hammu605.englishtutor.data.SmartTutorEngine
 import com.hammu605.englishtutor.data.SpeakingScenario
 import com.hammu605.englishtutor.data.VoiceAutoLearner
 import com.hammu605.englishtutor.ui.components.AudioWaveformBars
-import com.hammu605.englishtutor.ui.components.GlowingTutorOrb
+import com.hammu605.englishtutor.ui.components.LivingVoiceOrb
 import com.hammu605.englishtutor.ui.theme.AmberAccent
 import com.hammu605.englishtutor.ui.theme.BgDark
 import com.hammu605.englishtutor.ui.theme.CardDark
@@ -104,6 +105,7 @@ fun SpeakScreen(
     var isCallMode by remember(initialCallMode) { mutableStateOf(initialCallMode) }
     var autoHandsFree by remember { mutableStateOf(appState.settings.alwaysOnMicInCall) }
     var isMuted by remember { mutableStateOf(false) }
+    var showCaptions by remember { mutableStateOf(true) }
     var callSeconds by remember { mutableIntStateOf(0) }
     var inputText by remember { mutableStateOf("") }
     var turnIndex by remember(selectedScenario.id) { mutableIntStateOf(0) }
@@ -661,31 +663,30 @@ fun SpeakScreen(
                     )
                 }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    GlowingTutorOrb(isListening = isListening, isSpeaking = isSpeaking, size = 165.dp) {
-                        Text(selectedScenario.emoji, fontSize = 46.sp)
-                    }
-                    AudioWaveformBars(
-                        isActive = (isListening || isSpeaking) && !isMuted,
-                        rmsLevel = if (isListening) rmsLevel else 0.55f,
-                        barColor = if (isListening) MintAccent else PurplePrimary,
-                        barCount = 13,
-                        maxHeight = 36.dp
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LivingVoiceOrb(
+                        isListening = isListening && !isMuted,
+                        isSpeaking = isSpeaking,
+                        isThinking = isThinking,
+                        rmsLevel = rmsLevel,
+                        size = 240.dp
                     )
                     androidx.compose.foundation.layout.Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(92.dp),
+                            .height(88.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = if (partialText.isNotBlank()) partialText else lastTutor,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (partialText.isNotBlank()) MintAccent else TextPrimary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (showCaptions) {
+                            Text(
+                                text = if (partialText.isNotBlank()) partialText else lastTutor,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (partialText.isNotBlank()) MintAccent else TextPrimary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -741,6 +742,22 @@ fun SpeakScreen(
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             IconButton(
+                                onClick = { showCaptions = !showCaptions },
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .background(if (showCaptions) Color.White else CardElevated, CircleShape)
+                            ) {
+                                Icon(
+                                    Icons.Default.ClosedCaption,
+                                    contentDescription = "Captions",
+                                    tint = if (showCaptions) Color(0xFF101014) else TextPrimary
+                                )
+                            }
+                            Text("CC", style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            IconButton(
                                 onClick = {
                                     speechHelper.speak(
                                         text = lastTutor,
@@ -750,7 +767,7 @@ fun SpeakScreen(
                                     )
                                 },
                                 modifier = Modifier
-                                    .size(56.dp)
+                                    .size(50.dp)
                                     .background(CardElevated, CircleShape)
                             ) {
                                 Icon(Icons.Default.Replay, contentDescription = "Replay", tint = TextPrimary)
