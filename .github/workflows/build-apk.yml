@@ -52,33 +52,29 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.0.0.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.1.0.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.0.0.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.1.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.0.0
-          path: English-Tutor-v2.0.0.apk
+          name: English-Tutor-v2.1.0
+          path: English-Tutor-v2.1.0.apk
 
-      - name: Create GitHub Release v2.0.0
+      - name: Create GitHub Release v2.1.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
-          name: "English Tutor v2.0.0"
+          tag_name: v2.1.0
+          name: "English Tutor v2.1.0"
           body: |
-            **English Tutor v2.0.0** — Permanent update-in-place signing, Multi-page Settings Hub, Zero-latency Humanizer, Smart Randomized Offline Brain, Gemini timeout fix, and redesigned Call UI!
+            **English Tutor v2.1.0** — Seamless in-place update over `v2.0.0` (same permanent signing key!).
 
             ### What's New
-            - **Permanent Signing Key:** Every future build (`v2.0.0`, `v2.1.0`, …) is signed with the exact same certificate so you can install updates directly without uninstalling or losing your API keys, voice profiles, or streaks.
-            - **Multi-Page Settings Hub:** Clean separate sub-pages for **AI Chat API**, **Voice & Audio API**, **Call & Mic**, **Voice Profiles**, and **General & Data**.
-            - **Humanizer Built-In (<1ms):** Integrated Humanizer ruleset removes AI-sounding openers, stock words, em-dash chains, and chatbot residue with zero speed penalty.
-            - **Gemini Timeout Fix:** Clean socket cleanup (`disconnect()`), smart fallback retry without `thinkingConfig` on timeout/400, and safer test timeouts (`20s`).
-            - **Smart Varied Offline Tutor:** Keyword-aware replies and randomized question pools — never repeats the same robotic lines back-to-back.
-            - **Redesigned Phone Call Screen:** Live call timer, Mute/Talk, Ear/Speaker, Replay, End Call, auto-start mic, and faster Fish Audio (`96kbps`) streaming in Call Mode.
-          files: English-Tutor-v2.0.0.apk
+            - **Default Gemini Model Updated:** Switched default & preset chips from deprecated `gemini-2.5-flash` to **`gemini-3.5-flash-lite`** (plus `gemini-3.5-flash`, `gemini-3.8-flash`, and `gemini-3.0-flash-lite`).
+            - **Faster Low-Latency Defaults:** Updated timeout guidance and OpenRouter default to `google/gemini-3.5-flash-lite`.
+          files: English-Tutor-v2.1.0.apk
           draft: false
           prerelease: false

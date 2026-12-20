@@ -177,10 +177,10 @@ object SmartTutorEngine {
     }
 
     fun defaultModelsFor(provider: AiProvider): List<String> = when (provider) {
-        AiProvider.GEMINI -> listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-pro")
+        AiProvider.GEMINI -> listOf("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.0-flash-lite")
         AiProvider.OPENAI -> listOf("gpt-4o-mini", "gpt-4.1-mini", "gpt-4o")
         AiProvider.GROQ -> listOf("llama-3.1-8b-instant", "llama-3.3-70b-versatile", "gemma2-9b-it")
-        AiProvider.OPENROUTER -> listOf("google/gemini-2.5-flash", "openai/gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct")
+        AiProvider.OPENROUTER -> listOf("google/gemini-3.5-flash-lite", "openai/gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct")
         else -> emptyList()
     }
 
@@ -639,7 +639,7 @@ object SmartTutorEngine {
                 Triple(code, null, "Gemini HTTP $code: ${err.ifBlank { conn.responseMessage ?: "Error" }}")
             }
         } catch (e: java.net.SocketTimeoutException) {
-            Triple(-1, null, "Timed out after ${readTimeoutMs / 1000}s — try gemini-2.5-flash or gemini-2.5-flash-lite")
+            Triple(-1, null, "Timed out after ${readTimeoutMs / 1000}s — try gemini-3.5-flash-lite")
         } catch (e: Exception) {
             Triple(-2, null, "Network error: ${e.message ?: "Unable to connect"}")
         } finally {
@@ -657,7 +657,7 @@ object SmartTutorEngine {
         try {
             when (settings.aiProvider) {
                 AiProvider.GEMINI -> {
-                    val model = settings.customAiModel.trim().ifBlank { "gemini-2.5-flash" }
+                    val model = settings.customAiModel.trim().ifBlank { "gemini-3.5-flash-lite" }
                     val thinking = if (fastMode) buildGeminiThinkingConfig(model) else null
                     val (code, text, err) = callGeminiOnce(
                         model = model,
@@ -695,7 +695,7 @@ object SmartTutorEngine {
                     val model = settings.customAiModel.trim().ifBlank {
                         when (settings.aiProvider) {
                             AiProvider.GROQ -> "llama-3.1-8b-instant"
-                            AiProvider.OPENROUTER -> "google/gemini-2.5-flash"
+                            AiProvider.OPENROUTER -> "google/gemini-3.5-flash-lite"
                             else -> "gpt-4o-mini"
                         }
                     }
