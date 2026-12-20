@@ -149,6 +149,8 @@ data class AppSettings(
     val voiceProvider: VoiceProvider = VoiceProvider.ANDROID_TTS,
     val voiceApiKey: String = "",
     val voiceModel: String = "s3-pro-free",
+    val fishBitrateKbps: Int = 128,
+    val fishVoiceLang: String = "en",
     val voiceId: String = "",
     val voiceName: String = "Default Voice",
     val customVoiceUrl: String = "",

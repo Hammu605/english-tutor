@@ -167,6 +167,8 @@ class AppState(context: Context) {
             voiceProvider = voiceProvider,
             voiceApiKey = prefs.getString("voice_api_key", "") ?: "",
             voiceModel = prefs.getString("voice_model", "s3-pro-free") ?: "s3-pro-free",
+            fishBitrateKbps = prefs.getInt("fish_bitrate_kbps", 128),
+            fishVoiceLang = prefs.getString("fish_voice_lang", "en") ?: "en",
             voiceId = prefs.getString("voice_id", "") ?: "",
             voiceName = prefs.getString("voice_name", "Default Voice") ?: "Default Voice",
             customVoiceUrl = prefs.getString("custom_voice_url", "") ?: "",
@@ -193,6 +195,8 @@ class AppState(context: Context) {
             .putString("voice_provider", newSettings.voiceProvider.name)
             .putString("voice_api_key", newSettings.voiceApiKey)
             .putString("voice_model", newSettings.voiceModel)
+            .putInt("fish_bitrate_kbps", newSettings.fishBitrateKbps)
+            .putString("fish_voice_lang", newSettings.fishVoiceLang)
             .putString("voice_id", newSettings.voiceId)
             .putString("voice_name", newSettings.voiceName)
             .putString("custom_voice_url", newSettings.customVoiceUrl)

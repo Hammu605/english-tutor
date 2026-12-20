@@ -12,8 +12,8 @@ android {
         applicationId = "com.hammu605.englishtutor"
         minSdk = 24
         targetSdk = 34
-        versionCode = 7
-        versionName = "2.1.0"
+        versionCode = 8
+        versionName = "2.2.0-test.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

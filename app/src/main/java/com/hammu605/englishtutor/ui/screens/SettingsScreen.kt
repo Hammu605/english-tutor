@@ -118,6 +118,8 @@ fun SettingsScreen(
     var voiceProvider by remember { mutableStateOf(appState.settings.voiceProvider) }
     var voiceApiKey by remember { mutableStateOf(appState.settings.voiceApiKey) }
     var voiceModel by remember { mutableStateOf(appState.settings.voiceModel.ifBlank { "s3-pro-free" }) }
+    var fishBitrate by remember { mutableStateOf(appState.settings.fishBitrateKbps) }
+    var fishVoiceLang by remember { mutableStateOf(appState.settings.fishVoiceLang.ifBlank { "en" }) }
     var voiceId by remember { mutableStateOf(appState.settings.voiceId) }
     var voiceName by remember { mutableStateOf(appState.settings.voiceName) }
     var customVoiceUrl by remember { mutableStateOf(appState.settings.customVoiceUrl) }
@@ -151,6 +153,8 @@ fun SettingsScreen(
         voiceProvider = voiceProvider,
         voiceApiKey = voiceApiKey,
         voiceModel = voiceModel,
+        fishBitrateKbps = fishBitrate,
+        fishVoiceLang = fishVoiceLang,
         voiceId = voiceId,
         voiceName = voiceName,
         customVoiceUrl = customVoiceUrl,
@@ -266,7 +270,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Tune,
                             tint = TextSecondary,
                             title = "General",
-                            subtitle = "Humanizer ${if (humanizerEnabled) "ON" else "OFF"} • v2.1.0"
+                            subtitle = "Humanizer ${if (humanizerEnabled) "ON" else "OFF"} • v2.2.0-test.1"
                         ) { page = SettingsPage.GENERAL }
                     }
                 }
@@ -476,6 +480,34 @@ fun SettingsScreen(
                                             singleLine = true,
                                             modifier = Modifier.fillMaxWidth()
                                         )
+                                        Text("Voice Language:", style = MaterialTheme.typography.labelMedium, color = MintAccent)
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            items(listOf("en" to "English", "hi" to "Hindi", "" to "All")) { (code, label) ->
+                                                FilterChip(
+                                                    selected = fishVoiceLang == code,
+                                                    onClick = { fishVoiceLang = code },
+                                                    label = { Text(label, fontSize = 11.sp) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = PurpleDim,
+                                                        selectedLabelColor = PurplePrimary
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        Text("MP3 Bitrate (Fish supported):", style = MaterialTheme.typography.labelMedium, color = MintAccent)
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            items(listOf(64 to "64 kbps (Fast)", 128 to "128 kbps", 192 to "192 kbps")) { (br, label) ->
+                                                FilterChip(
+                                                    selected = fishBitrate == br,
+                                                    onClick = { fishBitrate = br },
+                                                    label = { Text(label, fontSize = 11.sp) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = MintDim,
+                                                        selectedLabelColor = MintAccent
+                                                    )
+                                                )
+                                            }
+                                        }
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalAlignment = Alignment.CenterVertically
@@ -485,7 +517,7 @@ fun SettingsScreen(
                                                     isLoadingVoices = true
                                                     voiceTestStatus = "Loading voices…"
                                                     scope.launch {
-                                                        val res = speechHelper.fetchFishAudioVoices(voiceApiKey)
+                                                        val res = speechHelper.fetchFishAudioVoices(voiceApiKey, fishVoiceLang)
                                                         isLoadingVoices = false
                                                         res.onSuccess { list ->
                                                             fishVoices = list
@@ -765,7 +797,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("English Tutor v2.1.0", style = MaterialTheme.typography.titleMedium)
+                                Text("English Tutor v2.2.0-test.1", style = MaterialTheme.typography.titleMedium)
                                 Text("Same-key signing active — future updates install directly over this app.", style = MaterialTheme.typography.bodyMedium)
                                 Spacer(Modifier.height(4.dp))
                                 TextButton(onClick = {
