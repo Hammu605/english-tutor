@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
 
 class AppState(context: Context) {
     private val prefs: SharedPreferences =
@@ -45,6 +47,104 @@ class AppState(context: Context) {
     }
     val dictationHistory = mutableStateListOf<DictationItem>()
     val weeklyMinutes = mutableStateListOf(12, 18, 8, 22, 15, 25, prefs.getInt("minutes_today", 4))
+    val voiceProfiles = mutableStateListOf<VoiceProfile>().apply {
+        addAll(loadVoiceProfiles())
+    }
+
+    var lastAiStatus by mutableStateOf(prefs.getString("last_ai_status", "Not tested yet") ?: "Not tested yet")
+        private set
+    var lastAiConnected by mutableStateOf(prefs.getBoolean("last_ai_connected", false))
+        private set
+    var lastVoiceStatus by mutableStateOf(prefs.getString("last_voice_status", "Android TTS ready") ?: "Android TTS ready")
+        private set
+    var lastVoiceConnected by mutableStateOf(prefs.getBoolean("last_voice_connected", true))
+        private set
+
+    fun updateAiStatus(connected: Boolean, message: String) {
+        lastAiConnected = connected
+        lastAiStatus = message
+        prefs.edit()
+            .putBoolean("last_ai_connected", connected)
+            .putString("last_ai_status", message)
+            .apply()
+    }
+
+    fun updateVoiceStatus(connected: Boolean, message: String) {
+        lastVoiceConnected = connected
+        lastVoiceStatus = message
+        prefs.edit()
+            .putBoolean("last_voice_connected", connected)
+            .putString("last_voice_status", message)
+            .apply()
+    }
+
+    private fun loadVoiceProfiles(): List<VoiceProfile> {
+        val raw = prefs.getString("voice_profiles_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<VoiceProfile>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val fArr = obj.getJSONArray("features")
+                val feats = List(fArr.length()) { idx -> fArr.getDouble(idx).toFloat() }
+                list.add(
+                    VoiceProfile(
+                        id = obj.getString("id"),
+                        name = obj.getString("name"),
+                        sampleCount = obj.optInt("sampleCount", 1),
+                        features = feats,
+                        isPrimary = obj.optBoolean("isPrimary", i == 0)
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun persistVoiceProfiles() {
+        val arr = JSONArray()
+        voiceProfiles.forEach { vp ->
+            val obj = JSONObject()
+                .put("id", vp.id)
+                .put("name", vp.name)
+                .put("sampleCount", vp.sampleCount)
+                .put("isPrimary", vp.isPrimary)
+                .put("features", JSONArray().apply { vp.features.forEach { put(it.toDouble()) } })
+            arr.put(obj)
+        }
+        prefs.edit().putString("voice_profiles_json", arr.toString()).apply()
+    }
+
+    fun saveVoiceProfile(profile: VoiceProfile) {
+        val idx = voiceProfiles.indexOfFirst { it.name.equals(profile.name, ignoreCase = true) }
+        val finalProfile = if (voiceProfiles.isEmpty() || profile.isPrimary) {
+            if (profile.isPrimary) {
+                for (i in voiceProfiles.indices) {
+                    voiceProfiles[i] = voiceProfiles[i].copy(isPrimary = false)
+                }
+            }
+            profile.copy(isPrimary = true)
+        } else profile
+        if (idx >= 0) voiceProfiles[idx] = finalProfile else voiceProfiles.add(finalProfile)
+        persistVoiceProfiles()
+    }
+
+    fun setPrimaryProfile(id: String) {
+        for (i in voiceProfiles.indices) {
+            voiceProfiles[i] = voiceProfiles[i].copy(isPrimary = voiceProfiles[i].id == id)
+        }
+        persistVoiceProfiles()
+    }
+
+    fun deleteVoiceProfile(id: String) {
+        voiceProfiles.removeAll { it.id == id }
+        if (voiceProfiles.isNotEmpty() && voiceProfiles.none { it.isPrimary }) {
+            voiceProfiles[0] = voiceProfiles[0].copy(isPrimary = true)
+        }
+        persistVoiceProfiles()
+    }
 
     private fun loadSettings(): AppSettings {
         val providerName = prefs.getString("ai_provider", AiProvider.OFFLINE.name) ?: AiProvider.OFFLINE.name
@@ -70,6 +170,9 @@ class AppState(context: Context) {
             voiceId = prefs.getString("voice_id", "") ?: "",
             voiceName = prefs.getString("voice_name", "Default Voice") ?: "Default Voice",
             customVoiceUrl = prefs.getString("custom_voice_url", "") ?: "",
+            alwaysOnMicInCall = prefs.getBoolean("always_on_mic", true),
+            ignoreNoiseInCall = prefs.getBoolean("ignore_noise", true),
+            askBeforeOtherSpeaker = prefs.getBoolean("ask_other_speaker", true),
             showHinglishHints = prefs.getBoolean("show_hinglish", true),
             voiceSpeed = prefs.getFloat("voice_speed", 1.0f),
             userLevel = prefs.getString("user_level", "Not tested") ?: "Not tested"
@@ -89,6 +192,9 @@ class AppState(context: Context) {
             .putString("voice_id", newSettings.voiceId)
             .putString("voice_name", newSettings.voiceName)
             .putString("custom_voice_url", newSettings.customVoiceUrl)
+            .putBoolean("always_on_mic", newSettings.alwaysOnMicInCall)
+            .putBoolean("ignore_noise", newSettings.ignoreNoiseInCall)
+            .putBoolean("ask_other_speaker", newSettings.askBeforeOtherSpeaker)
             .putBoolean("show_hinglish", newSettings.showHinglishHints)
             .putFloat("voice_speed", newSettings.voiceSpeed)
             .putString("user_level", newSettings.userLevel)

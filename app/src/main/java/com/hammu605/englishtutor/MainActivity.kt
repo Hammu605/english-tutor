@@ -35,6 +35,7 @@ import com.hammu605.englishtutor.ui.screens.CoursesScreen
 import com.hammu605.englishtutor.ui.screens.DictateScreen
 import com.hammu605.englishtutor.ui.screens.HomeScreen
 import com.hammu605.englishtutor.ui.screens.ReportsScreen
+import com.hammu605.englishtutor.ui.screens.SettingsScreen
 import com.hammu605.englishtutor.ui.screens.SpeakScreen
 import com.hammu605.englishtutor.ui.theme.BgDark
 import com.hammu605.englishtutor.ui.theme.EnglishTutorTheme
@@ -90,9 +91,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             EnglishTutorTheme {
                 var selectedTab by remember { mutableIntStateOf(0) }
+                var showSettingsPage by remember { mutableStateOf(false) }
                 var selectedScenario by remember { mutableStateOf(ContentRepository.scenarios.first()) }
                 var startInCallMode by remember { mutableStateOf(false) }
 
+                if (showSettingsPage) {
+                    SettingsScreen(
+                        appState = appState,
+                        speechHelper = speechHelper,
+                        onRequestMicPermission = ::ensureMicPermission,
+                        onBack = { showSettingsPage = false },
+                        onNotify = ::showToast
+                    )
+                } else {
                 Scaffold(
                     containerColor = BgDark,
                     bottomBar = {
@@ -163,11 +174,12 @@ class MainActivity : ComponentActivity() {
                             )
                             4 -> ReportsScreen(
                                 appState = appState,
-                                speechHelper = speechHelper,
+                                onOpenSettings = { showSettingsPage = true },
                                 onNotify = ::showToast
                             )
                         }
                     }
+                }
                 }
             }
         }

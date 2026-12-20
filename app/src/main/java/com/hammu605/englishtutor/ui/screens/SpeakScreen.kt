@@ -95,10 +95,14 @@ fun SpeakScreen(
 ) {
     val scope = rememberCoroutineScope()
     var isCallMode by remember(initialCallMode) { mutableStateOf(initialCallMode) }
-    var autoHandsFree by remember { mutableStateOf(true) }
+    var autoHandsFree by remember { mutableStateOf(appState.settings.alwaysOnMicInCall) }
     var inputText by remember { mutableStateOf("") }
     var turnIndex by remember(selectedScenario.id) { mutableIntStateOf(0) }
     var isThinking by remember { mutableStateOf(false) }
+    var consecutiveNoiseCount by remember { mutableIntStateOf(0) }
+    var lastNoisePromptAt by remember { mutableStateOf(0L) }
+    val primarySpeakerName = appState.voiceProfiles.firstOrNull { it.isPrimary }?.name
+        ?: appState.voiceProfiles.firstOrNull()?.name
 
     val isListening by speechHelper.isListening.collectAsState()
     val isSpeaking by speechHelper.isSpeaking.collectAsState()
@@ -137,11 +141,66 @@ fun SpeakScreen(
 
     lateinit var sendMessage: (String) -> Unit
 
+    fun isMeaningfulSpeech(text: String): Boolean {
+        val cleaned = text.trim().lowercase().replace(Regex("[^a-z0-9\\s]"), "")
+        if (cleaned.isBlank()) return false
+        val junkWords = setOf("um", "uh", "hmm", "hm", "ah", "er", "oh")
+        val words = cleaned.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return false
+        if (words.size == 1 && words.first() in junkWords) return false
+        return cleaned.length >= 2
+    }
+
     fun startMicListen() {
         if (onRequestMicPermission()) {
             speechHelper.startListening(
-                onResult = { spoken -> sendMessage(spoken) },
-                onError = { err -> onNotify(err) }
+                onResult = { spoken ->
+                    if (isCallMode && appState.settings.ignoreNoiseInCall && !isMeaningfulSpeech(spoken)) {
+                        consecutiveNoiseCount++
+                        val now = System.currentTimeMillis()
+                        // Ask at most once per 45 seconds so we never irritate the user
+                        if (consecutiveNoiseCount >= 3 && now - lastNoisePromptAt > 45_000L) {
+                            lastNoisePromptAt = now
+                            consecutiveNoiseCount = 0
+                            speechHelper.speak(
+                                text = "I heard a quick sound nearby. Are you still there?",
+                                settings = appState.settings,
+                                earpieceMode = isCallMode && isEarpieceMode,
+                                onDone = {
+                                    if (isCallMode && autoHandsFree) {
+                                        scope.launch {
+                                            delay(400L)
+                                            if (isCallMode && !isListening && !isSpeaking) startMicListen()
+                                        }
+                                    }
+                                }
+                            )
+                        } else if (autoHandsFree) {
+                            scope.launch {
+                                delay(350L)
+                                if (isCallMode && !isListening && !isSpeaking) startMicListen()
+                            }
+                        }
+                    } else {
+                        consecutiveNoiseCount = 0
+                        sendMessage(spoken)
+                    }
+                },
+                onError = { err ->
+                    val isSilenceOrNoise = err.contains("No speech", ignoreCase = true) ||
+                        err.contains("hear speech clearly", ignoreCase = true)
+                    if (isCallMode && autoHandsFree && isSilenceOrNoise) {
+                        // Silently re-arm continuous mic during call
+                        scope.launch {
+                            delay(450L)
+                            if (isCallMode && !isListening && !isSpeaking && !isThinking) {
+                                startMicListen()
+                            }
+                        }
+                    } else {
+                        onNotify(err)
+                    }
+                }
             )
         }
     }
@@ -158,7 +217,8 @@ fun SpeakScreen(
                     userText = text,
                     scenario = selectedScenario,
                     turnIndex = turnIndex,
-                    settings = appState.settings
+                    settings = appState.settings,
+                    speakerName = primarySpeakerName
                 )
                 turnIndex++
                 val idx = messages.indexOfFirst { it.id == userMsgId }
@@ -284,7 +344,10 @@ fun SpeakScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = if (isEarpieceMode) "EARPIECE CALL • Hold to ear" else "SPEAKER CALL",
+                        text = buildString {
+                            append(if (isEarpieceMode) "EARPIECE CALL • Hold to ear" else "SPEAKER CALL")
+                            if (!primarySpeakerName.isNullOrBlank()) append(" • $primarySpeakerName")
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         color = if (isEarpieceMode) MintAccent else AmberAccent
                     )

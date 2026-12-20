@@ -36,27 +36,27 @@ jobs:
         run: gradle assembleDebug --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk English-Tutor-v1.2.0.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk English-Tutor-v1.3.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v1.2.0
-          path: English-Tutor-v1.2.0.apk
+          name: English-Tutor-v1.3.0
+          path: English-Tutor-v1.3.0.apk
 
-      - name: Create GitHub Release v1.2.0
+      - name: Create GitHub Release v1.3.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0
-          name: "English Tutor v1.2.0"
+          tag_name: v1.3.0
+          name: "English Tutor v1.3.0"
           body: |
-            Automated build of **English Tutor** (`v1.2.0`) — Fixed Fish Audio API (`s3-pro-free` / `s2.1-pro-free`), voice character loader, Test Voice button & real Phone Call Earpiece mode!
+            Automated build of **English Tutor** (`v1.3.0`) — Full-page Settings, Live AI Connection Test & Model Picker (Gemini/OpenAI/Groq/OpenRouter), Voice Profiles (5–6 samples), and Always-On Smart Call Mic!
 
-            ### What's New in v1.2.0
-            - **Fixed Fish Audio API:** Now sends the required `model` HTTP header — defaults to **`s3-pro-free`** with one-tap chips for `s3-pro-free`, `s2.1-pro-free`, `s3-pro`, `s2-pro`, and `s1` (plus custom model input).
-            - **No Reference ID Required:** Added **Load Voices** button in Settings that fetches real public Fish Audio voice characters by name so you can pick a voice character with one tap.
-            - **Test Voice API Button:** Test your Fish Audio / ElevenLabs / OpenAI / Custom TTS key directly in Settings and see exact HTTP status/errors.
-            - **Real Phone Call Earpiece Mode:** Hold the phone to your ear like a normal call! Routes voice through the **earpiece** (`USAGE_VOICE_COMMUNICATION`), dims/turns off the screen using the **proximity sensor**, adds **Ear/Speaker**, **Replay**, **End Call**, and **Hands-free Auto-Listen** controls.
-          files: English-Tutor-v1.2.0.apk
+            ### What's New in v1.3.0
+            - **Full-Page Settings Screen:** Replaced the popup dialog with a full-screen Settings page showing live **Connection Status** for both AI Chat and Voice APIs.
+            - **AI Model Chips + Load Models + Test AI API:** Pick **Gemini** (`gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-1.5-flash`, `gemini-1.5-pro`), **OpenAI**, **Groq**, or **OpenRouter** models just like Fish Audio, fetch live models directly with your API key, and verify connection + latency / exact HTTP error.
+            - **Voice Profiles (5–6 Samples):** Record 5–6 short voice samples to save people by name; the tutor addresses the recognized primary caller by name during calls.
+            - **Always-On Smart Call Mic:** Continuously re-arms during calls, ignores short background noise/blips silently, and asks at most once (45s cooldown) if repeated unclear sounds happen so you never get irritated.
+          files: English-Tutor-v1.3.0.apk
           draft: false
           prerelease: false

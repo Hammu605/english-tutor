@@ -152,40 +152,136 @@ object SmartTutorEngine {
         )
     }
 
+    fun defaultModelsFor(provider: AiProvider): List<String> = when (provider) {
+        AiProvider.GEMINI -> listOf("gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-flash", "gemini-1.5-pro")
+        AiProvider.OPENAI -> listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini")
+        AiProvider.GROQ -> listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "gemma2-9b-it")
+        AiProvider.OPENROUTER -> listOf("openai/gpt-4o-mini", "google/gemini-2.0-flash-001", "meta-llama/llama-3.3-70b-instruct")
+        else -> emptyList()
+    }
+
+    suspend fun fetchAvailableModels(
+        provider: AiProvider,
+        apiKey: String,
+        customUrl: String = ""
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        if (provider == AiProvider.OFFLINE) return@withContext Result.success(emptyList())
+        if (apiKey.isBlank()) return@withContext Result.failure(IllegalArgumentException("Enter API key first."))
+        try {
+            val urlStr = when (provider) {
+                AiProvider.GEMINI -> "https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey.trim()}"
+                AiProvider.OPENAI -> "https://api.openai.com/v1/models"
+                AiProvider.GROQ -> "https://api.groq.com/openai/v1/models"
+                AiProvider.OPENROUTER -> "https://openrouter.ai/api/v1/models"
+                AiProvider.CUSTOM -> {
+                    val base = customUrl.trim().substringBefore("/chat/completions").trimEnd('/')
+                    if (base.isBlank()) return@withContext Result.failure(IllegalArgumentException("Enter custom endpoint URL first."))
+                    "$base/models"
+                }
+                AiProvider.OFFLINE -> return@withContext Result.success(emptyList())
+            }
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10000
+                readTimeout = 15000
+                if (provider != AiProvider.GEMINI) {
+                    setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+                }
+                setRequestProperty("Accept", "application/json")
+            }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
+                val json = JSONObject(resp)
+                val models = mutableListOf<String>()
+                if (provider == AiProvider.GEMINI) {
+                    val arr = json.optJSONArray("models")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val name = obj.optString("name").removePrefix("models/")
+                            val methods = obj.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
+                            if (name.contains("gemini", ignoreCase = true) && methods.contains("generateContent")) {
+                                models.add(name)
+                            }
+                        }
+                    }
+                } else {
+                    val arr = json.optJSONArray("data")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val id = arr.optJSONObject(i)?.optString("id").orEmpty()
+                            if (id.isNotBlank()) models.add(id)
+                        }
+                    }
+                }
+                Result.success(models.take(30))
+            } else {
+                val err = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(180)
+                Result.failure(Exception("HTTP $code: ${err.ifBlank { conn.responseMessage ?: "Failed" }}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun testAiConnection(settings: AppSettings): Pair<Boolean, String> {
+        if (settings.aiProvider == AiProvider.OFFLINE) {
+            return true to "Offline Smart Tutor is active (no API key needed)."
+        }
+        if (settings.apiKey.isBlank()) {
+            return false to "Please enter your ${settings.aiProvider.label} API key."
+        }
+        val start = System.currentTimeMillis()
+        val (reply, err) = callRawCloudPromptDetailed("Reply with just: OK", settings)
+        val ms = System.currentTimeMillis() - start
+        return if (!reply.isNullOrBlank()) {
+            val modelLabel = settings.customAiModel.ifBlank {
+                defaultModelsFor(settings.aiProvider).firstOrNull() ?: "default"
+            }
+            true to "Connected! ${settings.aiProvider.label} ($modelLabel) • ${ms}ms"
+        } else {
+            false to (err ?: "Connection failed.")
+        }
+    }
+
     suspend fun generateReply(
         userText: String,
         scenario: SpeakingScenario,
         turnIndex: Int,
-        settings: AppSettings
+        settings: AppSettings,
+        speakerName: String? = null
     ): Pair<String, GrammarFeedback> {
         val offlineFeedback = analyzeOffline(userText, settings.showHinglishHints)
 
         if (settings.aiProvider != AiProvider.OFFLINE && settings.apiKey.isNotBlank()) {
-            val cloud = callCloudTutor(userText, scenario, settings)
+            val cloud = callCloudTutor(userText, scenario, settings, speakerName)
             if (cloud != null) return cloud
         }
 
-        val smartOfflineReply = buildSmartOfflineReply(userText, scenario, turnIndex)
+        val smartOfflineReply = buildSmartOfflineReply(userText, scenario, turnIndex, speakerName)
         return smartOfflineReply to offlineFeedback
     }
 
     private fun buildSmartOfflineReply(
         userText: String,
         scenario: SpeakingScenario,
-        turnIndex: Int
+        turnIndex: Int,
+        speakerName: String? = null
     ): String {
         val lower = userText.lowercase().trim()
+        val prefix = if (!speakerName.isNullOrBlank() && turnIndex % 2 == 0) "$speakerName, " else ""
         val scenarioTurn = scenario.tutorTurns.getOrElse(turnIndex % scenario.tutorTurns.size) {
             "That's a thoughtful point! Could you tell me a little more?"
         }
 
         return when {
             lower.contains("?") && (lower.contains("how are you") || lower.contains("how's it going")) ->
-                "I'm doing great, thanks for asking! $scenarioTurn"
+                "I'm doing great, ${speakerName ?: "friend"}! Thanks for asking. $scenarioTurn"
             lower.contains("?") && (lower.contains("what do you") || lower.contains("can you") || lower.contains("could you")) ->
                 "Of course! That's a great polite question. Let's keep going—$scenarioTurn"
             lower.contains("tired") || lower.contains("exhausted") || lower.contains("stressed") || lower.contains("busy") ->
-                "It sounds like you've had a long day! Make sure to get some rest. How do you usually unwind after work?"
+                "It sounds like you've had a long day${if (!speakerName.isNullOrBlank()) ", $speakerName" else ""}! Make sure to get some rest. How do you usually unwind?"
             lower.contains("happy") || lower.contains("excited") || lower.contains("great") || lower.contains("awesome") ->
                 "I love that positive energy! What made you feel that way today?"
             lower.contains("sorry") || lower.contains("apologize") ->
@@ -193,7 +289,7 @@ object SmartTutorEngine {
             lower.contains("thank") ->
                 "You're very welcome! Keep up this polite tone. $scenarioTurn"
             lower.contains("salary") || lower.contains("job") || lower.contains("interview") || lower.contains("work") || lower.contains("office") ->
-                "Nice work using career vocabulary! In an interview, giving a quick example really shines. $scenarioTurn"
+                "${prefix}nice work using career vocabulary! In an interview, giving a quick example really shines. $scenarioTurn"
             lower.contains("food") || lower.contains("coffee") || lower.contains("water") || lower.contains("menu") || lower.contains("order") ->
                 "Sounds delicious! Using 'Could I have...' makes requests sound super natural. $scenarioTurn"
             lower.contains("flight") || lower.contains("passport") || lower.contains("hotel") || lower.contains("bag") || lower.contains("travel") ->
@@ -203,12 +299,12 @@ object SmartTutorEngine {
             lower.contains("fever") || lower.contains("headache") || lower.contains("pain") || lower.contains("sick") || lower.contains("doctor") ->
                 "Oh, take care of yourself! Explaining symptoms clearly is really helpful. Have you been feeling this since yesterday?"
             lower.contains("hello") || lower == "hi" || lower.startsWith("hi ") || lower.startsWith("hey") ->
-                "Hi there! Great to hear from you. $scenarioTurn"
+                "Hi ${speakerName ?: "there"}! Great to hear from you. $scenarioTurn"
             lower.contains("bye") || lower.contains("see you") ->
-                "It was awesome practicing with you today! Keep your streak going—see you next time!"
+                "It was awesome practicing with you today${if (!speakerName.isNullOrBlank()) ", $speakerName" else ""}! See you next time!"
             lower.contains("understand") || lower.contains("repeat") || lower.contains("slower") ->
                 "Sure! Let me say it more simply: $scenarioTurn"
-            else -> scenarioTurn
+            else -> if (prefix.isNotEmpty()) "$prefix${scenarioTurn.replaceFirstChar { it.lowercaseChar() }}" else scenarioTurn
         }
     }
 
@@ -287,10 +383,12 @@ object SmartTutorEngine {
     private suspend fun callCloudTutor(
         userText: String,
         scenario: SpeakingScenario,
-        settings: AppSettings
+        settings: AppSettings,
+        speakerName: String? = null
     ): Pair<String, GrammarFeedback>? {
+        val speakerNote = if (!speakerName.isNullOrBlank()) "The speaker's name is $speakerName; occasionally greet them naturally by name." else ""
         val prompt = """
-            You are an encouraging spoken English tutor in the role of "${scenario.role}" (${scenario.title}).
+            You are an encouraging spoken English tutor in the role of "${scenario.role}" (${scenario.title}). $speakerNote
             The student said: "$userText"
             Respond in strict JSON with these keys only:
             {"reply":"short natural conversational reply (1-2 sentences)","corrected":"corrected version of student sentence","tip":"brief English grammar/fluency tip","hinglishHint":"short encouraging hint in Hinglish","score":85}
@@ -310,82 +408,98 @@ object SmartTutorEngine {
         }
     }
 
-    private suspend fun callRawCloudPrompt(prompt: String, settings: AppSettings): String? =
-        withContext(Dispatchers.IO) {
-            try {
-                when (settings.aiProvider) {
-                    AiProvider.GEMINI -> {
-                        val model = settings.customAiModel.trim().ifBlank { "gemini-1.5-flash" }
-                        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${settings.apiKey.trim()}")
-                        val conn = (url.openConnection() as HttpURLConnection).apply {
-                            requestMethod = "POST"
-                            connectTimeout = 10000
-                            readTimeout = 15000
-                            doOutput = true
-                            setRequestProperty("Content-Type", "application/json")
-                        }
-                        val body = JSONObject().put(
-                            "contents",
-                            JSONArray().put(
-                                JSONObject().put(
-                                    "parts",
-                                    JSONArray().put(JSONObject().put("text", prompt))
-                                )
+    private suspend fun callRawCloudPrompt(prompt: String, settings: AppSettings): String? {
+        return callRawCloudPromptDetailed(prompt, settings).first
+    }
+
+    private suspend fun callRawCloudPromptDetailed(
+        prompt: String,
+        settings: AppSettings
+    ): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        try {
+            when (settings.aiProvider) {
+                AiProvider.GEMINI -> {
+                    val model = settings.customAiModel.trim().ifBlank { "gemini-2.0-flash" }
+                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${settings.apiKey.trim()}")
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 10000
+                        readTimeout = 15000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    val body = JSONObject().put(
+                        "contents",
+                        JSONArray().put(
+                            JSONObject().put(
+                                "parts",
+                                JSONArray().put(JSONObject().put("text", prompt))
                             )
                         )
-                        OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                        if (conn.responseCode in 200..299) {
-                            val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
-                            JSONObject(resp).getJSONArray("candidates")
-                                .getJSONObject(0)
-                                .getJSONObject("content")
-                                .getJSONArray("parts")
-                                .getJSONObject(0)
-                                .getString("text")
-                        } else null
+                    )
+                    OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+                    val code = conn.responseCode
+                    if (code in 200..299) {
+                        val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
+                        val text = JSONObject(resp).getJSONArray("candidates")
+                            .getJSONObject(0)
+                            .getJSONObject("content")
+                            .getJSONArray("parts")
+                            .getJSONObject(0)
+                            .getString("text")
+                        text to null
+                    } else {
+                        val err = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(200)
+                        null to "Gemini HTTP $code: ${err.ifBlank { conn.responseMessage ?: "Error" }}"
                     }
-                    AiProvider.OPENAI, AiProvider.GROQ, AiProvider.OPENROUTER, AiProvider.CUSTOM -> {
-                        val endpoint = when (settings.aiProvider) {
-                            AiProvider.OPENAI -> "https://api.openai.com/v1/chat/completions"
-                            AiProvider.GROQ -> "https://api.groq.com/openai/v1/chat/completions"
-                            AiProvider.OPENROUTER -> "https://openrouter.ai/api/v1/chat/completions"
-                            else -> settings.customAiUrl.trim()
-                        }
-                        if (endpoint.isBlank()) return@withContext null
-                        val model = settings.customAiModel.trim().ifBlank {
-                            when (settings.aiProvider) {
-                                AiProvider.GROQ -> "llama-3.1-8b-instant"
-                                AiProvider.OPENROUTER -> "openai/gpt-4o-mini"
-                                else -> "gpt-4o-mini"
-                            }
-                        }
-                        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                            requestMethod = "POST"
-                            connectTimeout = 10000
-                            readTimeout = 15000
-                            doOutput = true
-                            setRequestProperty("Content-Type", "application/json")
-                            setRequestProperty("Authorization", "Bearer ${settings.apiKey.trim()}")
-                        }
-                        val body = JSONObject()
-                            .put("model", model)
-                            .put(
-                                "messages",
-                                JSONArray().put(JSONObject().put("role", "user").put("content", prompt))
-                            )
-                        OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-                        if (conn.responseCode in 200..299) {
-                            val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
-                            JSONObject(resp).getJSONArray("choices")
-                                .getJSONObject(0)
-                                .getJSONObject("message")
-                                .getString("content")
-                        } else null
-                    }
-                    AiProvider.OFFLINE -> null
                 }
-            } catch (_: Exception) {
-                null
+                AiProvider.OPENAI, AiProvider.GROQ, AiProvider.OPENROUTER, AiProvider.CUSTOM -> {
+                    val endpoint = when (settings.aiProvider) {
+                        AiProvider.OPENAI -> "https://api.openai.com/v1/chat/completions"
+                        AiProvider.GROQ -> "https://api.groq.com/openai/v1/chat/completions"
+                        AiProvider.OPENROUTER -> "https://openrouter.ai/api/v1/chat/completions"
+                        else -> settings.customAiUrl.trim()
+                    }
+                    if (endpoint.isBlank()) return@withContext null to "Custom endpoint URL is empty."
+                    val model = settings.customAiModel.trim().ifBlank {
+                        when (settings.aiProvider) {
+                            AiProvider.GROQ -> "llama-3.3-70b-versatile"
+                            AiProvider.OPENROUTER -> "openai/gpt-4o-mini"
+                            else -> "gpt-4o-mini"
+                        }
+                    }
+                    val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 10000
+                        readTimeout = 15000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("Authorization", "Bearer ${settings.apiKey.trim()}")
+                    }
+                    val body = JSONObject()
+                        .put("model", model)
+                        .put(
+                            "messages",
+                            JSONArray().put(JSONObject().put("role", "user").put("content", prompt))
+                        )
+                    OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+                    val code = conn.responseCode
+                    if (code in 200..299) {
+                        val resp = BufferedReader(InputStreamReader(conn.inputStream)).readText()
+                        val text = JSONObject(resp).getJSONArray("choices")
+                            .getJSONObject(0)
+                            .getJSONObject("message")
+                            .getString("content")
+                        text to null
+                    } else {
+                        val err = conn.errorStream?.bufferedReader()?.readText().orEmpty().take(200)
+                        null to "${settings.aiProvider.label} HTTP $code: ${err.ifBlank { conn.responseMessage ?: "Error" }}"
+                    }
+                }
+                AiProvider.OFFLINE -> null to null
             }
+        } catch (e: Exception) {
+            null to "Network error: ${e.message ?: "Unable to connect"}"
         }
+    }
 }

@@ -133,6 +133,14 @@ data class FishVoicePreset(
     val title: String
 )
 
+data class VoiceProfile(
+    val id: String,
+    val name: String,
+    val sampleCount: Int,
+    val features: List<Float>, // averaged acoustic signature
+    val isPrimary: Boolean = false
+)
+
 data class AppSettings(
     val aiProvider: AiProvider = AiProvider.OFFLINE,
     val apiKey: String = "",
@@ -144,6 +152,9 @@ data class AppSettings(
     val voiceId: String = "",
     val voiceName: String = "Default Voice",
     val customVoiceUrl: String = "",
+    val alwaysOnMicInCall: Boolean = true,
+    val ignoreNoiseInCall: Boolean = true,
+    val askBeforeOtherSpeaker: Boolean = true,
     val showHinglishHints: Boolean = true,
     val voiceSpeed: Float = 1.0f,
     val userLevel: String = "Not tested"
