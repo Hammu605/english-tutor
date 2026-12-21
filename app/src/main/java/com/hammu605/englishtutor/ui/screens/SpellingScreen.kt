@@ -3,6 +3,9 @@ package com.hammu605.englishtutor.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -201,28 +204,32 @@ fun SpellingScreen(
         checkedCurrentInRound = false
     }
 
+    val isKeyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(BgDark)
             .imePadding()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Text("Spelling Masterclass", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                "${allWords.size} words (${appState.customSpellingWords.size} AI) • ${rightRecords.size} right • ${wrongRecords.size} mistakes",
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
+        if (!isKeyboardOpen) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Text("Spelling Masterclass", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    "${allWords.size} words (${appState.customSpellingWords.size} AI) • ${rightRecords.size} right • ${wrongRecords.size} mistakes",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
 
-        TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = SurfaceDark,
-            contentColor = PurplePrimary
-        ) {
-            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Practice") })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Wrong (${wrongRecords.size})") })
-            Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Right (${rightRecords.size})") })
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = SurfaceDark,
+                contentColor = PurplePrimary
+            ) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Practice") })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Wrong (${wrongRecords.size})") })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Right (${rightRecords.size})") })
+            }
         }
 
         when (selectedTab) {
@@ -232,6 +239,7 @@ fun SpellingScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (!isKeyboardOpen) {
                     item {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = CardDark),
@@ -273,8 +281,9 @@ fun SpellingScreen(
                             }
                         }
                     }
+                    }
 
-                    if (wrongRecords.isNotEmpty()) {
+                    if (!isKeyboardOpen && wrongRecords.isNotEmpty()) {
                         item {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -298,6 +307,7 @@ fun SpellingScreen(
                         }
                     }
 
+                    if (!isKeyboardOpen) {
                     item {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = CardDark),
@@ -335,6 +345,7 @@ fun SpellingScreen(
                                 )
                             }
                         }
+                    }
                     }
 
                     // Listen Card

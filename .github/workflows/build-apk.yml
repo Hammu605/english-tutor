@@ -52,35 +52,28 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.13.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.14.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.13.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.14.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.13
-          path: English-Tutor-v2.2.0-test.13.apk
+          name: English-Tutor-v2.2.0-test.14
+          path: English-Tutor-v2.2.0-test.14.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.13
+      - name: Create GitHub Prerelease v2.2.0-test.14
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.13
-          name: "English Tutor v2.2.0-test.13 (testing)"
+          tag_name: v2.2.0-test.14
+          name: "English Tutor v2.2.0-test.14 (testing)"
           body: |
-            **Testing branch (`v2.2.0-test.13`)** — same permanent signing key, updates directly over `v2.2.0-test.12` (`main` untouched).
+            **Testing branch (`v2.2.0-test.14`)** — same permanent signing key, updates directly over `v2.2.0-test.13` (`main` untouched).
 
             ### What's New
-            - **AI Name & Gender Verification (`VoiceAutoLearner` + `SmartTutorEngine`):** Fixed `"I am Harman and I am male"` → saves cleanly as **`Harman` • `Male`** (never `"Harman And"`!). Added fast AI identity verification for any phrasing.
-            - **Saved Sample Details (Duration & Transcript):** Every saved voice sample now displays **duration in seconds (`3.4s`) + exact spoken sentence** inside Voice Profiles, alongside playable `.wav` clips.
-            - **Gallery Screenshot / Photo Picker (`SpeakScreen`):** Added Gallery picker right next to Camera so you can pick any phone screenshot or book photo to explain via Gemini Vision.
-            - **Faster Low-Latency Mic & Earpiece Barge-In:**
-              - Reused `SpeechRecognizer` (no more destroy/recreate delay & repeated chime!).
-              - Cut post-speech wait from `2.2s` → **`1.15s`** (saves over 1 second every turn!).
-              - Lowered earpiece barge-in threshold to `0.024f` (`80ms`) with automatic `VOICE_RECOGNITION` fallback for phones that mute `VOICE_COMMUNICATION` during playback.
-              - Added **Tap Orb to Interrupt** during calls.
-          files: English-Tutor-v2.2.0-test.13.apk
+            - **Clean Keyboard Focus Mode (`SpellingScreen` + `MainActivity`):** While typing, the top header, `Practice / Wrong / Right` tabs, AI generator card, and bottom navigation bar automatically hide — keeping the **glowing Speaker / Listen button**, **Meaning**, **Hint**, **Input box**, **Mic**, **`CHECK ANSWER`**, and **`Next`** ALL comfortably visible right above the keyboard!
+          files: English-Tutor-v2.2.0-test.14.apk
           draft: false
           prerelease: true

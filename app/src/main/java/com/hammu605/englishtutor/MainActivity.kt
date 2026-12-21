@@ -8,7 +8,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
@@ -104,27 +107,30 @@ class MainActivity : ComponentActivity() {
                         onNotify = ::showToast
                     )
                 } else {
+                val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
                 Scaffold(
                     containerColor = BgDark,
                     bottomBar = {
-                        NavigationBar(containerColor = SurfaceDark) {
-                            tabs.forEachIndexed { index, tab ->
-                                NavigationBarItem(
-                                    selected = selectedTab == index,
-                                    onClick = {
-                                        if (index != 1) startInCallMode = false
-                                        selectedTab = index
-                                    },
-                                    icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                    label = { Text(tab.label) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = PurplePrimary,
-                                        selectedTextColor = PurplePrimary,
-                                        indicatorColor = PurpleDim,
-                                        unselectedIconColor = TextSecondary,
-                                        unselectedTextColor = TextSecondary
+                        if (!isImeVisible) {
+                            NavigationBar(containerColor = SurfaceDark) {
+                                tabs.forEachIndexed { index, tab ->
+                                    NavigationBarItem(
+                                        selected = selectedTab == index,
+                                        onClick = {
+                                            if (index != 1) startInCallMode = false
+                                            selectedTab = index
+                                        },
+                                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                        label = { Text(tab.label) },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = PurplePrimary,
+                                            selectedTextColor = PurplePrimary,
+                                            indicatorColor = PurpleDim,
+                                            unselectedIconColor = TextSecondary,
+                                            unselectedTextColor = TextSecondary
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
                     }
