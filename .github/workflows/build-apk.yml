@@ -52,29 +52,36 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.8.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.9.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.8.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.9.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.8
-          path: English-Tutor-v2.2.0-test.8.apk
+          name: English-Tutor-v2.2.0-test.9
+          path: English-Tutor-v2.2.0-test.9.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.8
+      - name: Create GitHub Prerelease v2.2.0-test.9
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.8
-          name: "English Tutor v2.2.0-test.8 (testing)"
+          tag_name: v2.2.0-test.9
+          name: "English Tutor v2.2.0-test.9 (testing)"
           body: |
-            **Testing branch (`v2.2.0-test.8`)** — same permanent signing key, updates directly over `v2.2.0-test.7` (`main` untouched).
+            **Testing branch (`v2.2.0-test.9`)** — same permanent signing key, updates directly over `v2.2.0-test.8` (`main` untouched).
 
             ### What's New
-            - **Guided Learning Journey Home Screen:** Winding dashed curved path with alternating completed/active/locked nodes, real Level/XP/Streak progress bar, `CHAPTER 1` banner, and 1-tap `Call` / `Chat` / `Spelling` quick pills.
-            - **Unlimited AI Spelling Word Generator (`SpellingWordGenerator.kt`):** Pick a topic (`Daily English`, `Office`, `Travel`, `College`, `Hard Words`) and tap **`Generate +10 AI Words`** to grow your saved spelling bank endlessly using your Gemini/OpenAI/Groq API key!
-          files: English-Tutor-v2.2.0-test.8.apk
+            - **Home Screen Fixed + 24 Steps (4 Chapters):** Fixed Streak/XP header alignment & expanded journey from 6 to 24 steps across 4 chapters.
+            - **Knock / Clatter Rejection (`BargeInMonitor`):** Crest-factor & sustained-frame filtering ignores sudden knocks/bumps so the AI doesn't stop mid-sentence.
+            - **Native Script Rule (Devanagari Hindi):** AI writes Hindi in Devanagari (हिंदी) — never Roman Hinglish — and other languages in their native script for accurate TTS reading.
+            - **Full Single Replies (No Chunking):** Removed split reaction & chunked continuation for clean, fast full responses.
+            - **Default Earpiece Call Audio:** Phone calls start in earpiece mode by default; tap Speaker to toggle.
+            - **Enhanced Chat + Tap-Any-Word Translate + Summary:** Tap any word in AI messages or in the Practice Summary to see its Devanagari Hindi meaning & hear it.
+            - **Indian English + Level Selector:** Pick `Beginner` / `Elementary` / `Intermediate` / `Upper` / `Advanced` in Settings → General.
+            - **Voice Profile Fixes:** Asks name + Male/Female for every new speaker, saves only clear longer lines (up to 7 samples), and prevents gender words from overwriting names.
+            - **Cleanup:** Removed unused `DictateScreen.kt`.
+          files: English-Tutor-v2.2.0-test.9.apk
           draft: false
           prerelease: true

@@ -86,8 +86,8 @@ object OfflineBrain {
     fun pickOpener(scenario: SpeakingScenario, hindiMode: Boolean = false): String {
         val pool = if (hindiMode) {
             listOf(
-                "Namaste! Aaj ${scenario.title.lowercase()} practice karein? Bolo, kaise shuru karoge?",
-                "Hi! Ready ho ${scenario.title.lowercase()} ke liye? Apna pehla sentence bolo."
+                "नमस्ते! आज ${scenario.title} की प्रैक्टिस करें? बोलो, कैसे शुरू करोगे?",
+                "हैलो! क्या आप ${scenario.title} के लिए तैयार हैं? अपना पहला वाक्य बोलिए।"
             )
         } else {
             mutableListOf(
@@ -99,6 +99,32 @@ object OfflineBrain {
             }
         }
         return pickFresh(pool)
+    }
+
+    fun translateSingleWord(word: String): String {
+        val lower = word.lowercase().trim()
+        val hit = hinglishWords.firstOrNull { it.second.equals(lower, ignoreCase = true) }?.first
+        val offlineDict = mapOf(
+            "hello" to "नमस्ते", "hi" to "नमस्ते", "good" to "अच्छा", "great" to "बहुत बढ़िया",
+            "nice" to "अच्छा", "happy" to "खुश", "tired" to "थका हुआ", "busy" to "व्यस्त",
+            "ready" to "तैयार", "start" to "शुरू करना", "speak" to "बोलना", "learn" to "सीखना",
+            "practice" to "अभ्यास करना", "friend" to "दोस्त", "work" to "काम", "office" to "दफ्तर",
+            "home" to "घर", "morning" to "सुबह", "evening" to "शाम", "night" to "रात",
+            "today" to "आज", "tomorrow" to "कल", "yesterday" to "कल (बीता हुआ)",
+            "water" to "पानी", "food" to "खाना", "time" to "समय", "help" to "मदद",
+            "understand" to "समझना", "please" to "कृपया", "thank" to "धन्यवाद",
+            "sorry" to "माफ़ कीजिए", "question" to "सवाल", "answer" to "जवाब",
+            "sentence" to "वाक्य", "word" to "शब्द", "meaning" to "मतलब",
+            "example" to "उदाहरण", "confidence" to "आत्मविश्वास", "improve" to "सुधारना",
+            "better" to "बेहतर", "natural" to "स्वाभाविक", "fluency" to "प्रवाह (फ्लूएंसी)",
+            "grammar" to "व्याकरण", "mistake" to "गलती", "correct" to "सही"
+        )
+        val meaning = offlineDict[lower] ?: hit
+        return if (meaning != null) {
+            "Meaning: $meaning\n(Connect AI key in Settings for instant meanings of every word.)"
+        } else {
+            "Word: $word\n(Connect Gemini/AI key in Settings to translate any word instantly.)"
+        }
     }
 
     fun analyze(text: String, showHinglish: Boolean): GrammarFeedback {

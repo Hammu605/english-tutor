@@ -45,34 +45,6 @@ object SmartTutorEngine {
         }
     }
 
-    fun instantReaction(userText: String, hindiMode: Boolean): String {
-        val lower = userText.lowercase()
-        val pool = if (hindiMode) {
-            when {
-                lower.contains("?") -> listOf("Haan, dekho!", "Achha sawal hai!", "Suno!")
-                lower.contains("tired") || lower.contains("thak") || lower.contains("busy") -> listOf("Ohho!", "Arre!", "Samajh sakta hoon!")
-                lower.contains("happy") || lower.contains("good") || lower.contains("great") -> listOf("Wah!", "Kya baat hai!", "Bahut badhiya!")
-                else -> listOf("Achha!", "Haan!", "Sahi hai!", "Oh, achha!")
-            }
-        } else {
-            when {
-                lower.contains("?") -> listOf("Good question!", "Oh, let's see!", "Hmm, well—")
-                lower.contains("tired") || lower.contains("busy") || lower.contains("bad") || lower.contains("hard") -> listOf("Oh man!", "Ah, I get that.", "Yeah, fair enough.")
-                lower.contains("happy") || lower.contains("great") || lower.contains("awesome") || lower.contains("won") -> listOf("Oh nice!", "Love that!", "No way, awesome!")
-                else -> listOf("Gotcha!", "Oh really?", "Right!", "Makes sense!", "Interesting!")
-            }
-        }
-        return pool[kotlin.random.Random.nextInt(pool.size)]
-    }
-
-    fun wantsLongReply(userText: String): Boolean {
-        val lower = userText.lowercase()
-        return listOf(
-            "detail", "explain more", "tell me more", "elaborate", "longer", "long reply",
-            "story", "paragraph", "lamba", "vistar", "poora batao", "pura batao", "samjhao"
-        ).any { lower.contains(it) }
-    }
-
     suspend fun generateReply(
         userText: String,
         scenario: SpeakingScenario,
@@ -101,38 +73,81 @@ object SmartTutorEngine {
         }
         val base = OfflineBrain.reply(userText, scenario, speakerName, hindiMode, settings.tutorGender, callerGender)
         val finalReply = if (askForUnknownName) {
-            if (hindiMode) "$base Waise yeh nayi aawaz kiski hai?"
-            else "$base By the way, I heard a new voice—who am I speaking with?"
+            if (hindiMode) "$base वैसे यह नई आवाज़ किसकी है? आपका नाम क्या है और आप मेल हैं या फीमेल?"
+            else "$base By the way, I heard a new voice! What's your name, and are you male or female?"
         } else base
         return finalReply to offlineFb
     }
 
     /**
-     * Generates the second chunk of a longer reply in the background while chunk 1 is being spoken,
-     * keeping perceived latency near zero even for detailed explanations or stories.
+     * Translates a single tapped word into clear Hindi (Devanagari) + short meaning.
      */
-    suspend fun generateChunkedContinuation(
-        userText: String,
-        firstChunk: String,
+    suspend fun translateWord(
+        word: String,
+        contextSentence: String,
+        settings: AppSettings
+    ): String {
+        val clean = word.trim().trim { !it.isLetterOrDigit() && it != '\'' && it != '-' }
+        if (clean.isBlank()) return ""
+        if (settings.aiProvider != AiProvider.OFFLINE && settings.apiKey.isNotBlank()) {
+            val prompt = """
+                Give the simple Hindi meaning (in Devanagari script ONLY, never Roman Hinglish) and 1 very short English example for the word "$clean" used in: "$contextSentence".
+                Format cleanly in 2 short lines:
+                Meaning: <Devanagari Hindi meaning>
+                Example: <short Indian English sentence>
+            """.trimIndent()
+            val (res, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 96, readTimeoutMs = 9000)
+            if (!res.isNullOrBlank()) return res.trim()
+        }
+        return OfflineBrain.translateSingleWord(clean)
+    }
+
+    /**
+     * Generates a full practice result & summary for the current Chat/Call session.
+     */
+    suspend fun generateSessionSummary(
+        messages: List<ChatMessage>,
         scenario: SpeakingScenario,
         settings: AppSettings
-    ): String? {
-        if (settings.aiProvider == AiProvider.OFFLINE || settings.apiKey.isBlank()) return null
-        val hindiMode = settings.micLanguage.startsWith("hi", ignoreCase = true)
-        val langRule = if (hindiMode) "Continue in natural Hindi/Hinglish + English." else "Continue in natural English."
-        val prompt = """
-            You are a close friend on a voice call (${scenario.title}).
-            User asked: "$userText"
-            You already started saying: "$firstChunk"
-            $langRule Add 3–4 more helpful, engaging sentences continuing seamlessly (no greeting, no repeating "$firstChunk"), and end with a friendly question.
-            ${if (settings.humanizerEnabled) Humanizer.PROMPT_GUIDE else ""}
-        """.trimIndent()
-        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 160, readTimeoutMs = 12000)
-        return raw
-            ?.replace(Regex("[\"*#`]"), "")
-            ?.trim()
-            ?.let { Humanizer.clean(it, settings.humanizerEnabled) }
-            ?.takeIf { it.length > 15 }
+    ): String {
+        val userTurns = messages.filter { it.isUser }
+        if (userTurns.isEmpty()) return "Practice a few sentences first, then tap Summary to get your full result and word-by-word meanings."
+        val avgScore = userTurns.mapNotNull { it.feedback?.score }.takeIf { it.isNotEmpty() }?.average()?.toInt() ?: 85
+        val transcript = messages.takeLast(16).joinToString("\n") {
+            if (it.isUser) "Learner: ${it.text}" else "Tutor: ${it.text}"
+        }
+        if (settings.aiProvider != AiProvider.OFFLINE && settings.apiKey.isNotBlank()) {
+            val prompt = """
+                You are an encouraging Indian English coach. Learner level: ${settings.englishLevel}.
+                Review this ${scenario.title} practice session:
+                $transcript
+
+                Write a concise, clear summary in natural Indian English (use Devanagari Hindi ONLY if explaining a Hindi meaning, never Hinglish). Include:
+                1. Overall feedback (1-2 lines)
+                2. Top 2 grammar improvements (Before -> Better)
+                3. 3 useful vocabulary words from this chat with short meanings.
+                No markdown stars or hashes.
+            """.trimIndent()
+            val (res, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 260, readTimeoutMs = 14000)
+            if (!res.isNullOrBlank()) return res.replace(Regex("[\"*#`]"), "").trim()
+        }
+        val corrections = userTurns.mapNotNull { m ->
+            val fb = m.feedback ?: return@mapNotNull null
+            if (!fb.correctedText.equals(m.text.trim(), ignoreCase = true)) {
+                "• ${m.text.trim()} -> ${fb.correctedText}"
+            } else null
+        }.take(3)
+        return buildString {
+            appendLine("Session Score: $avgScore% (${userTurns.size} turns practiced)")
+            appendLine("Topic: ${scenario.title} • Level: ${settings.englishLevel}")
+            if (corrections.isNotEmpty()) {
+                appendLine("\nGrammar Improvements:")
+                corrections.forEach { appendLine(it) }
+            } else {
+                appendLine("\nGreat fluency! Your sentences were clear and natural.")
+            }
+            appendLine("\nTip: Tap any word in this summary to hear it and see its Hindi meaning.")
+        }.trim()
     }
 
     suspend fun rewriteTone(input: String, mode: ToneMode, settings: AppSettings): String {
@@ -153,16 +168,25 @@ object SmartTutorEngine {
 
     private fun genderInstruction(tutorGender: String, callerGender: String): String {
         val self = if (tutorGender.equals("female", ignoreCase = true)) {
-            "Your own voice is FEMALE: in Hindi/Hinglish ALWAYS use feminine self verbs ('kar rahi hoon', 'samajh gayi', 'sun rahi hoon')."
+            "Your own voice is FEMALE: in Hindi ALWAYS use feminine self verbs ('कर रही हूँ', 'समझ गई', 'सुन रही हूँ')."
         } else {
-            "Your own voice is MALE: in Hindi/Hinglish ALWAYS use masculine self verbs ('kar raha hoon', 'samajh gaya', 'sun raha hoon')."
+            "Your own voice is MALE: in Hindi ALWAYS use masculine self verbs ('कर रहा हूँ', 'समझ गया', 'सुन रहा हूँ')."
         }
         val user = if (callerGender.equals("female", ignoreCase = true)) {
-            "The caller is FEMALE ('kaisi ho', 'kar rahi ho')."
+            "The caller is FEMALE ('कैसी हो', 'कर रही हो')."
         } else {
-            "The caller is MALE ('kaise ho', 'kar rahe ho')."
+            "The caller is MALE ('कैसे हो', 'कर रहे हो')."
         }
         return "$self $user"
+    }
+
+    private fun scriptAndLevelRule(hindiMode: Boolean, englishLevel: String): String {
+        val scriptRule = if (hindiMode) {
+            "STRICT SCRIPT RULE: Write ALL Hindi words ONLY in Devanagari script (हिंदी), NEVER in Roman Hinglish. If the user writes Punjabi or another language, reply in that language's native script (e.g. Gurmukhi ਪੰਜਾਬੀ) so text-to-speech reads it accurately. Mix natural Indian English phrases where helpful."
+        } else {
+            "Use natural, warm Indian English (avoid awkward Western slang). If you include any Hindi word, write it in Devanagari script (हिंदी), never Roman Hinglish. If the user speaks another language, reply in its native script."
+        }
+        return "$scriptRule Target learner level: $englishLevel (adapt vocabulary & sentence length to $englishLevel level)."
     }
 
     private suspend fun callFastCall(
@@ -180,29 +204,29 @@ object SmartTutorEngine {
         val hist = recentHistory.takeLast(10).joinToString("\n") {
             if (it.isUser) "User: ${it.text.take(120)}" else "You: ${it.text.take(120)}"
         }
-        val langRule = if (hindiMode) "Respond naturally in Hindi/Hinglish mixed with simple English coaching." else "Respond in warm, natural spoken English."
-        val unknownRule = if (askForUnknownName) " Also casually ask who is speaking because this sounds like a new voice." else ""
+        val unknownRule = if (askForUnknownName) {
+            " Also politely ask for the new speaker's name AND whether they are male or female because this sounds like a new voice."
+        } else ""
         val prompt = buildString {
-            append("You are a close friend & English practice partner (${scenario.role} in ${scenario.title}) on a live call. ")
+            append("You are a friendly Indian English practice partner (${scenario.role} in ${scenario.title}) on a live phone call. ")
             if (!speakerName.isNullOrBlank()) append("Caller: $speakerName. ")
             append("${genderInstruction(settings.tutorGender, callerGender)} ")
-            append("$langRule Give a natural answer/comment + 1 engaging follow-up question (18-28 words max). Do NOT start with a generic filler reaction like 'Oh nice!' or 'Gotcha!'. ")
-            append("Never repeat a question or phrase you already used in Recent.$unknownRule No markdown, JSON, or lists. ")
+            append("${scriptAndLevelRule(hindiMode, settings.englishLevel)} ")
+            append("Give ONE complete natural reply (2-3 crisp sentences with a follow-up question). Do not split into chunks. ")
+            append("Never repeat a question or phrase already used in Recent.$unknownRule No markdown, JSON, or lists. ")
             if (settings.humanizerEnabled) append(Humanizer.PROMPT_GUIDE)
             if (rollingSummary.isNotBlank()) append("\nMemory: $rollingSummary")
             if (hist.isNotBlank()) append("\nRecent:\n$hist")
             append("\nUser: $userText\nYou:")
         }
-        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 88, readTimeoutMs = 10000)
+        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 140, readTimeoutMs = 11000)
         val clean = raw
             ?.replace(Regex("[\"*#`]"), "")
-            ?.lineSequence()
-            ?.map { it.trim() }
-            ?.firstOrNull { it.isNotBlank() }
+            ?.replace(Regex("\\s+"), " ")
             ?.removePrefix("You:")
             ?.trim()
             ?.let { Humanizer.clean(it, settings.humanizerEnabled) }
-            ?.take(260)
+            ?.take(360)
         return if (!clean.isNullOrBlank()) clean to offlineFb else null
     }
 
@@ -218,15 +242,14 @@ object SmartTutorEngine {
         val hist = recentHistory.takeLast(8).joinToString("\n") {
             if (it.isUser) "User: ${it.text.take(120)}" else "You: ${it.text.take(120)}"
         }
-        val langRule = if (hindiMode) "Reply in simple Hindi/Hinglish + English coaching." else "Reply in natural English like a supportive friend."
         val prompt = """
-            Role: "${scenario.role}" (${scenario.title}). ${speakerName?.let { "Caller: $it." } ?: ""} ${genderInstruction(settings.tutorGender, callerGender)} $langRule
+            Role: "${scenario.role}" (${scenario.title}). ${speakerName?.let { "Caller: $it." } ?: ""} ${genderInstruction(settings.tutorGender, callerGender)} ${scriptAndLevelRule(hindiMode, settings.englishLevel)}
             React naturally and end with an engaging follow-up question. Never repeat earlier questions.
             ${if (hist.isNotBlank()) "Recent:\n$hist\n" else ""}User said: "$userText"
             Strict JSON only:
-            {"reply":"1-2 short natural sentences with a follow-up question","corrected":"corrected sentence","tip":"brief tip","hinglishHint":"short Hinglish tip","score":88}
+            {"reply":"complete natural reply with a follow-up question","corrected":"corrected Indian English sentence","tip":"brief clear tip","hinglishHint":"short Devanagari Hindi tip (never Roman Hinglish)","score":88}
         """.trimIndent()
-        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 220, readTimeoutMs = 12000)
+        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 260, readTimeoutMs = 12000)
         if (raw.isNullOrBlank()) return null
         return try {
             val obj = JSONObject(raw.substringAfter("{").substringBeforeLast("}").let { "{$it}" })

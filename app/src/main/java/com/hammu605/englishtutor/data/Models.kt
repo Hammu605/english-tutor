@@ -167,5 +167,6 @@ data class AppSettings(
     val askBeforeOtherSpeaker: Boolean = true,
     val showHinglishHints: Boolean = true,
     val voiceSpeed: Float = 1.0f,
+    val englishLevel: String = "Intermediate",
     val userLevel: String = "Not tested"
 )

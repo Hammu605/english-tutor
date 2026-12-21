@@ -145,6 +145,7 @@ fun SettingsScreen(
     var askOtherSpeaker by remember { mutableStateOf(appState.settings.askBeforeOtherSpeaker) }
     var hinglish by remember { mutableStateOf(appState.settings.showHinglishHints) }
     var speed by remember { mutableFloatStateOf(appState.settings.voiceSpeed) }
+    var englishLevel by remember { mutableStateOf(appState.settings.englishLevel.ifBlank { "Intermediate" }) }
 
     var profileName by remember { mutableStateOf("") }
     var isRecordingSample by remember { mutableStateOf(false) }
@@ -176,7 +177,8 @@ fun SettingsScreen(
         ignoreNoiseInCall = ignoreNoise,
         askBeforeOtherSpeaker = askOtherSpeaker,
         showHinglishHints = hinglish,
-        voiceSpeed = speed
+        voiceSpeed = speed,
+        englishLevel = englishLevel
     )
 
     fun saveAll() {
@@ -280,7 +282,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Tune,
                             tint = TextSecondary,
                             title = "General",
-                            subtitle = "Humanizer ${if (humanizerEnabled) "ON" else "OFF"} • v2.2.0-test.8"
+                            subtitle = "Level: $englishLevel • v2.2.0-test.9"
                         ) { page = SettingsPage.GENERAL }
                     }
                 }
@@ -866,8 +868,33 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("English Level (Indian English)", style = MaterialTheme.typography.titleMedium)
+                                Text("AI adapts vocabulary & sentence difficulty to this level.", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(listOf("Beginner", "Elementary", "Intermediate", "Upper", "Advanced")) { lvl ->
+                                        FilterChip(
+                                            selected = englishLevel == lvl,
+                                            onClick = { englishLevel = lvl },
+                                            label = { Text(lvl) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = PurpleDim,
+                                                selectedLabelColor = PurplePrimary
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ToggleRow("Humanizer (natural replies)", humanizerEnabled) { humanizerEnabled = it }
-                                ToggleRow("Hinglish tips", hinglish) { hinglish = it }
+                                ToggleRow("Hindi tips (Devanagari)", hinglish) { hinglish = it }
                             }
                         }
                     }
@@ -878,7 +905,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("English Tutor v2.2.0-test.8", style = MaterialTheme.typography.titleMedium)
+                                Text("English Tutor v2.2.0-test.9", style = MaterialTheme.typography.titleMedium)
                                 Text("Same-key signing active — future updates install directly over this app.", style = MaterialTheme.typography.bodyMedium)
                                 Spacer(Modifier.height(4.dp))
                                 TextButton(onClick = {

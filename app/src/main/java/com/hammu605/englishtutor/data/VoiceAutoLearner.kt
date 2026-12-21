@@ -26,8 +26,9 @@ object VoiceAutoLearner {
         durationMs: Long,
         wordCount: Int
     ): List<Float>? {
-        val active = rmsValues.filter { it > 0.08f }
-        if (active.size < 4 || durationMs < 700L || wordCount < 2) return null
+        val active = rmsValues.filter { it > 0.12f }
+        // Only save clear, longer human speech lines (not quick noises or 1-word "hi")
+        if (active.size < 6 || durationMs < 1400L || wordCount < 4) return null
 
         val avgRms = active.average().toFloat().coerceIn(0f, 1f)
         val variance = active.map { (it - avgRms) * (it - avgRms) }.average().toFloat()
@@ -66,11 +67,15 @@ object VoiceAutoLearner {
         val lower = text.lowercase()
         val femaleCues = listOf(
             "bol rahi", "kar rahi", "ja rahi", "aa rahi", "soch rahi", "seekh rahi",
-            "samajh gayi", "thak gayi", "main ladki", "i am a girl", "i'm a girl"
+            "samajh gayi", "thak gayi", "main ladki", "i am a girl", "i'm a girl",
+            "i am female", "i'm female", "female", "woman", "lady", "ladki", "kudi",
+            "लड़की", "महिला", "ਔਰਤ", "ਕੁੜੀ"
         )
         val maleCues = listOf(
             "bol raha", "kar raha", "ja raha", "aa raha", "soch raha", "seekh raha",
-            "samajh gaya", "thak gaya", "main ladka", "i am a boy", "i'm a boy"
+            "samajh gaya", "thak gaya", "main ladka", "i am a boy", "i'm a boy",
+            "i am male", "i'm male", "male", "man", "ladka", "munda",
+            "लड़का", "पुरुष", "ਮੁੰਡਾ", "ਆਦਮੀ"
         )
         return when {
             femaleCues.any { lower.contains(it) } -> "female"
@@ -96,7 +101,8 @@ object VoiceAutoLearner {
     private val nameQuestionHints = listOf(
         "your name", "who am i speaking", "who's speaking", "who is this",
         "may i ask who", "what should i call you", "tell me your name",
-        "naam kya", "tumhara naam", "aapka naam", "kiski aawaz", "kon bol", "kaun bol"
+        "naam kya", "tumhara naam", "aapka naam", "kiski aawaz", "kon bol", "kaun bol",
+        "नाम क्या", "आपका नाम", "तुम्हारा नाम", "किसकी आवाज़", "कौन बोल", "male or female", "मेल या फीमेल"
     )
 
     private val stopWords = setOf(
@@ -105,7 +111,8 @@ object VoiceAutoLearner {
         "not", "just", "very", "the", "a", "an", "thanks", "thank", "please", "what", "how",
         "why", "when", "where", "who", "haan", "nahi", "theek", "thik", "accha", "acha", "mera", "main",
         "kaise", "kaisi", "kya", "haal", "chal", "batao", "suno", "bhai", "yaar", "dost",
-        "morning", "evening", "night", "namaste", "sat", "sri", "akal", "ho", "hain", "hoon"
+        "morning", "evening", "night", "namaste", "sat", "sri", "akal", "ho", "hain", "hoon",
+        "male", "female", "boy", "girl", "man", "woman", "ladka", "ladki", "purush", "mahila", "munda", "kudi"
     )
 
     fun tutorAskedForName(tutorMessage: String): Boolean {

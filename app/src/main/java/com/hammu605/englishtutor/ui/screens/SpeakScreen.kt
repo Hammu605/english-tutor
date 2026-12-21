@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Chat
@@ -37,8 +40,10 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -48,6 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -84,12 +90,14 @@ import com.hammu605.englishtutor.ui.theme.PurpleDim
 import com.hammu605.englishtutor.ui.theme.PurplePrimary
 import com.hammu605.englishtutor.ui.theme.TextPrimary
 import com.hammu605.englishtutor.ui.theme.TextSecondary
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.hammu605.englishtutor.util.CallAudioManager
 import com.hammu605.englishtutor.util.SpeechHelper
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SpeakScreen(
     appState: AppState,
@@ -119,6 +127,12 @@ fun SpeakScreen(
     var lastTurnRms by remember { mutableStateOf<List<Float>>(emptyList()) }
     var lastTurnDurationMs by remember { mutableStateOf(0L) }
     var pendingUnknownProfileId by remember { mutableStateOf<String?>(null) }
+    var tappedWord by remember { mutableStateOf<String?>(null) }
+    var tappedWordMeaning by remember { mutableStateOf("") }
+    var isTranslatingWord by remember { mutableStateOf(false) }
+    var showSummaryDialog by remember { mutableStateOf(false) }
+    var summaryText by remember { mutableStateOf("") }
+    var isLoadingSummary by remember { mutableStateOf(false) }
     var activeSpeakerName by remember {
         mutableStateOf(
             appState.voiceProfiles.firstOrNull { it.isPrimary }?.name
@@ -144,9 +158,10 @@ fun SpeakScreen(
     }
     val listState = rememberLazyListState()
 
-    // Live call timer
+    // Live call timer & default earpiece routing on call start
     LaunchedEffect(isCallMode) {
         if (isCallMode) {
+            callAudioManager.setEarpieceMode(true)
             callSeconds = 0
             while (true) {
                 delay(1000L)
@@ -320,7 +335,7 @@ fun SpeakScreen(
                             activeProfileAutoNamed = true
                             activeSpeakerName = match.profile.name
                             activeCallerGender = match.profile.gender
-                            if (appState.settings.askBeforeOtherSpeaker && pendingUnknownProfileId == null && !tutorAskedName) {
+                            if (appState.settings.askBeforeOtherSpeaker) {
                                 pendingUnknownProfileId = match.profile.id
                                 askUnknownNow = true
                             }
@@ -330,190 +345,77 @@ fun SpeakScreen(
                 }
             }
 
-            // 2. Rename profile whenever user states their name (even a bare 1-2 word reply after tutor asked!)
+            // 2. Rename profile whenever user states their name and/or gender (even a short reply after tutor asked!)
             val allowBareName = (pendingUnknownProfileId != null) || tutorAskedName
             val detectedName = VoiceAutoLearner.extractNameFromSpeech(text, allowBareReply = allowBareName)
             val speechGender = VoiceAutoLearner.inferGenderFromSpeech(text)
-            if (detectedName != null) {
-                val targetId = pendingUnknownProfileId ?: if (activeProfileAutoNamed) activeProfileId else null
-                if (targetId != null) {
-                    appState.renameVoiceProfile(targetId, detectedName, speechGender)
-                    activeSpeakerName = detectedName
+            val targetId = pendingUnknownProfileId ?: if (activeProfileAutoNamed) activeProfileId else null
+            if (targetId != null && (detectedName != null || speechGender != null)) {
+                val curProfile = appState.voiceProfiles.firstOrNull { it.id == targetId }
+                val finalName = detectedName ?: curProfile?.name ?: "Speaker"
+                if (detectedName != null) {
+                    appState.renameVoiceProfile(targetId, finalName, speechGender)
+                    activeSpeakerName = finalName
                     if (speechGender != null) activeCallerGender = speechGender
                     pendingUnknownProfileId = null
                     askUnknownNow = false
-                    onNotify("Saved voice as $detectedName")
+                    onNotify("Saved voice: $finalName (${speechGender ?: activeCallerGender})")
+                } else if (speechGender != null && curProfile != null && curProfile.gender != speechGender) {
+                    appState.renameVoiceProfile(targetId, curProfile.name, speechGender)
+                    activeCallerGender = speechGender
                 }
             }
 
             val historySnapshot = messages.dropLast(1).takeLast(10)
             val summarySnapshot = appState.getChatSummary(selectedScenario.id)
-            val needLong = SmartTutorEngine.wantsLongReply(text)
-            val useParallelReaction = isCallMode &&
-                appState.settings.fastCallReplies &&
-                appState.settings.aiProvider != com.hammu605.englishtutor.data.AiProvider.OFFLINE &&
-                appState.settings.apiKey.isNotBlank()
-            val hindiMode = appState.settings.micLanguage.startsWith("hi", ignoreCase = true)
 
             interruptedRemainder = null
             wasInterrupted = false
 
             scope.launch {
                 val startAt = System.currentTimeMillis()
-                // Start Cloud AI reply in parallel immediately
-                val mainReplyDeferred = async {
-                    SmartTutorEngine.generateReply(
-                        userText = text,
-                        scenario = selectedScenario,
-                        turnIndex = turnIndex,
-                        settings = appState.settings,
-                        speakerName = activeSpeakerName,
-                        callerGender = activeCallerGender,
-                        askForUnknownName = askUnknownNow,
-                        fastCallMode = isCallMode && appState.settings.fastCallReplies,
-                        recentHistory = historySnapshot,
-                        rollingSummary = summarySnapshot
-                    )
+                // Single fast full reply (no chunking or split filler reaction)
+                val (reply, feedback) = SmartTutorEngine.generateReply(
+                    userText = text,
+                    scenario = selectedScenario,
+                    turnIndex = turnIndex,
+                    settings = appState.settings,
+                    speakerName = activeSpeakerName,
+                    callerGender = activeCallerGender,
+                    askForUnknownName = askUnknownNow,
+                    fastCallMode = isCallMode && appState.settings.fastCallReplies,
+                    recentHistory = historySnapshot,
+                    rollingSummary = summarySnapshot
+                )
+                lastLatencyMs = System.currentTimeMillis() - startAt
+                turnIndex++
+                val idx = messages.indexOfFirst { it.id == userMsgId }
+                if (idx >= 0) {
+                    messages[idx] = messages[idx].copy(feedback = feedback)
                 }
+                val tutorMsgId = System.currentTimeMillis() + 1
+                messages.add(ChatMessage(id = tutorMsgId, isUser = false, text = reply))
+                appState.persistChatMessages(selectedScenario.id, messages)
+                appState.recordSpeakingTurn(wordCount = wordCount, grammarQuality = feedback.score)
+                isThinking = false
+                currentSpokenText = reply
 
-                // 0ms Instant Reaction in Call Mode while Cloud AI thinks in parallel!
-                if (useParallelReaction) {
-                    val reaction = SmartTutorEngine.instantReaction(text, hindiMode)
-                    currentSpokenText = reaction
-                    speechHelper.speak(
-                        text = reaction,
-                        settings = appState.settings,
-                        earpieceMode = isCallMode && isEarpieceMode,
-                        onDone = {
+                speechHelper.speak(
+                    text = reply,
+                    settings = appState.settings,
+                    earpieceMode = isCallMode && isEarpieceMode,
+                    onError = { err -> onNotify(err) },
+                    onDone = {
+                        if (isCallMode && autoHandsFree && !wasInterrupted) {
                             scope.launch {
-                                val (reply, feedback) = mainReplyDeferred.await()
-                                lastLatencyMs = System.currentTimeMillis() - startAt
-                                turnIndex++
-                                val idx = messages.indexOfFirst { it.id == userMsgId }
-                                if (idx >= 0) messages[idx] = messages[idx].copy(feedback = feedback)
-                                val tutorMsgId = System.currentTimeMillis() + 1
-                                messages.add(ChatMessage(id = tutorMsgId, isUser = false, text = "$reaction $reply"))
-                                appState.persistChatMessages(selectedScenario.id, messages)
-                                appState.recordSpeakingTurn(wordCount = wordCount, grammarQuality = feedback.score)
-                                isThinking = false
-
-                                if (!wasInterrupted) {
-                                    currentSpokenText = reply
-                                    val chunk2Deferred = if (needLong) {
-                                        async {
-                                            SmartTutorEngine.generateChunkedContinuation(
-                                                userText = text,
-                                                firstChunk = reply,
-                                                scenario = selectedScenario,
-                                                settings = appState.settings
-                                            )
-                                        }
-                                    } else null
-
-                                    speechHelper.speak(
-                                        text = reply,
-                                        settings = appState.settings,
-                                        earpieceMode = isCallMode && isEarpieceMode,
-                                        onError = { err -> onNotify(err) },
-                                        onDone = {
-                                            scope.launch {
-                                                val chunk2 = if (!wasInterrupted) chunk2Deferred?.await() else null
-                                                if (!chunk2.isNullOrBlank() && !wasInterrupted) {
-                                                    val tIdx = messages.indexOfFirst { it.id == tutorMsgId }
-                                                    if (tIdx >= 0) {
-                                                        messages[tIdx] = messages[tIdx].copy(text = "$reaction $reply $chunk2")
-                                                        appState.persistChatMessages(selectedScenario.id, messages)
-                                                    }
-                                                    currentSpokenText = chunk2
-                                                    speechHelper.speak(
-                                                        text = chunk2,
-                                                        settings = appState.settings,
-                                                        earpieceMode = isCallMode && isEarpieceMode,
-                                                        onDone = {
-                                                            if (isCallMode && autoHandsFree && !wasInterrupted) {
-                                                                scope.launch {
-                                                                    delay(80L)
-                                                                    if (isCallMode && !isListening && !isSpeaking) startMicListen()
-                                                                }
-                                                            }
-                                                        }
-                                                    )
-                                                } else if (isCallMode && autoHandsFree && !wasInterrupted) {
-                                                    delay(80L)
-                                                    if (isCallMode && !isListening && !isSpeaking) startMicListen()
-                                                }
-                                            }
-                                        }
-                                    )
+                                delay(90L)
+                                if (isCallMode && !isListening && !isSpeaking) {
+                                    startMicListen()
                                 }
                             }
                         }
-                    )
-                } else {
-                    val (reply, feedback) = mainReplyDeferred.await()
-                    lastLatencyMs = System.currentTimeMillis() - startAt
-                    turnIndex++
-                    val idx = messages.indexOfFirst { it.id == userMsgId }
-                    if (idx >= 0) {
-                        messages[idx] = messages[idx].copy(feedback = feedback)
                     }
-                    val tutorMsgId = System.currentTimeMillis() + 1
-                    messages.add(ChatMessage(id = tutorMsgId, isUser = false, text = reply))
-                    appState.persistChatMessages(selectedScenario.id, messages)
-                    appState.recordSpeakingTurn(wordCount = wordCount, grammarQuality = feedback.score)
-                    isThinking = false
-                    currentSpokenText = reply
-
-                    val chunk2Deferred = if (needLong) {
-                        async {
-                            SmartTutorEngine.generateChunkedContinuation(
-                                userText = text,
-                                firstChunk = reply,
-                                scenario = selectedScenario,
-                                settings = appState.settings
-                            )
-                        }
-                    } else null
-
-                    speechHelper.speak(
-                        text = reply,
-                        settings = appState.settings,
-                        earpieceMode = isCallMode && isEarpieceMode,
-                        onError = { err -> onNotify(err) },
-                        onDone = {
-                            scope.launch {
-                                val chunk2 = if (!wasInterrupted) chunk2Deferred?.await() else null
-                                if (!chunk2.isNullOrBlank() && !wasInterrupted) {
-                                    val tIdx = messages.indexOfFirst { it.id == tutorMsgId }
-                                    if (tIdx >= 0) {
-                                        messages[tIdx] = messages[tIdx].copy(text = "$reply $chunk2")
-                                        appState.persistChatMessages(selectedScenario.id, messages)
-                                    }
-                                    currentSpokenText = chunk2
-                                    speechHelper.speak(
-                                        text = chunk2,
-                                        settings = appState.settings,
-                                        earpieceMode = isCallMode && isEarpieceMode,
-                                        onError = { err -> onNotify(err) },
-                                        onDone = {
-                                            if (isCallMode && autoHandsFree && !wasInterrupted) {
-                                                scope.launch {
-                                                    delay(80L)
-                                                    if (isCallMode && !isListening && !isSpeaking) startMicListen()
-                                                }
-                                            }
-                                        }
-                                    )
-                                } else if (isCallMode && autoHandsFree && !wasInterrupted) {
-                                    delay(80L)
-                                    if (isCallMode && !isListening && !isSpeaking) {
-                                        startMicListen()
-                                    }
-                                }
-                            }
-                        }
-                    )
-                }
+                )
             }
         }
     }
@@ -539,7 +441,21 @@ fun SpeakScreen(
                 Text("${selectedScenario.emoji} ${selectedScenario.title}", style = MaterialTheme.typography.titleLarge)
                 Text("Role: ${selectedScenario.role} • ${selectedScenario.goal}", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        showSummaryDialog = true
+                        isLoadingSummary = true
+                        summaryText = ""
+                        scope.launch {
+                            summaryText = SmartTutorEngine.generateSessionSummary(messages, selectedScenario, appState.settings)
+                            isLoadingSummary = false
+                        }
+                    },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(Icons.Default.Assessment, contentDescription = "Summary", tint = MintAccent, modifier = Modifier.size(19.dp))
+                }
                 IconButton(
                     onClick = {
                         appState.clearScenarioChat(selectedScenario)
@@ -815,6 +731,15 @@ fun SpeakScreen(
                                 settings = appState.settings,
                                 onError = { err -> onNotify(err) }
                             )
+                        },
+                        onWordTap = { word, ctx ->
+                            tappedWord = word
+                            tappedWordMeaning = ""
+                            isTranslatingWord = true
+                            scope.launch {
+                                tappedWordMeaning = SmartTutorEngine.translateWord(word, ctx, appState.settings)
+                                isTranslatingWord = false
+                            }
                         }
                     )
                 }
@@ -909,13 +834,124 @@ fun SpeakScreen(
             }
         }
     }
+
+    // Tap-any-word instant translation dialog
+    tappedWord?.let { word ->
+        AlertDialog(
+            onDismissRequest = { tappedWord = null },
+            containerColor = CardDark,
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(word, color = PurplePrimary, fontWeight = FontWeight.Bold)
+                    IconButton(onClick = {
+                        speechHelper.speak(text = word, speed = 0.88f, languageTag = "en-IN")
+                    }) {
+                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Pronounce", tint = MintAccent)
+                    }
+                }
+            },
+            text = {
+                if (isTranslatingWord) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = PurplePrimary, strokeWidth = 2.dp)
+                        Text("Translating...", color = TextSecondary)
+                    }
+                } else {
+                    Text(tappedWordMeaning, color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { tappedWord = null }) { Text("Close", color = PurplePrimary) }
+            }
+        )
+    }
+
+    // Session Summary & Result dialog (every word inside summary is tappable!)
+    if (showSummaryDialog) {
+        AlertDialog(
+            onDismissRequest = { showSummaryDialog = false },
+            containerColor = CardDark,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Assessment, null, tint = MintAccent)
+                    Text("Practice Result & Summary", color = TextPrimary)
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isLoadingSummary) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MintAccent, strokeWidth = 2.dp)
+                            Text("Preparing your summary...", color = TextSecondary)
+                        }
+                    } else {
+                        Text(
+                            "Tap any word below to hear it & see its Hindi meaning:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PurplePrimary
+                        )
+                        TappableWordsText(
+                            text = summaryText,
+                            onWordTap = { w ->
+                                tappedWord = w
+                                tappedWordMeaning = ""
+                                isTranslatingWord = true
+                                scope.launch {
+                                    tappedWordMeaning = SmartTutorEngine.translateWord(w, summaryText, appState.settings)
+                                    isTranslatingWord = false
+                                }
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSummaryDialog = false }) { Text("Done", color = PurplePrimary) }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TappableWordsText(
+    text: String,
+    textColor: Color = TextPrimary,
+    onWordTap: (String) -> Unit
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        text.split(Regex("\\s+")).filter { it.isNotBlank() }.forEach { token ->
+            val clean = token.trim { !it.isLetterOrDigit() && it != '\'' && it != '-' }
+            Text(
+                text = token,
+                style = MaterialTheme.typography.bodyLarge,
+                color = textColor,
+                modifier = if (clean.length >= 2) {
+                    Modifier.clickable { onWordTap(clean) }
+                } else Modifier
+            )
+        }
+    }
 }
 
 @Composable
 private fun ChatBubble(
     message: ChatMessage,
     showHinglish: Boolean,
-    onSpeak: () -> Unit
+    onSpeak: () -> Unit,
+    onWordTap: (String, String) -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -936,7 +972,22 @@ private fun ChatBubble(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(message.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
+                if (message.isUser) {
+                    Text(message.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
+                } else {
+                    Column(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        TappableWordsText(
+                            text = message.text,
+                            onWordTap = { w -> onWordTap(w, message.text) }
+                        )
+                        Text(
+                            "Tap any word for meaning",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary.copy(alpha = 0.7f),
+                            fontSize = 10.sp
+                        )
+                    }
+                }
                 if (!message.isUser) {
                     Icon(
                         Icons.AutoMirrored.Filled.VolumeUp,

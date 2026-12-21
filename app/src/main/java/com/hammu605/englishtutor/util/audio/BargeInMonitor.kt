@@ -73,30 +73,40 @@ class BargeInMonitor(private val scope: CoroutineScope) {
 
                 recorder.startRecording()
                 val buf = ShortArray(chunkSamples)
-                val threshold = if (earpieceMode) 0.048f else 0.11f
+                val threshold = if (earpieceMode) 0.068f else 0.145f
                 var hotFrames = 0
+                var prevRms = 0.01f
 
                 while (isActive && isSpeaking()) {
                     val read = recorder.read(buf, 0, chunkSamples)
                     if (read <= 0) continue
                     var sq = 0.0
+                    var peakAbs = 0
                     for (i in 0 until read) {
-                        val s = buf[i].toDouble()
-                        sq += s * s
+                        val s = buf[i].toInt()
+                        val absS = if (s < 0) -s else s
+                        if (absS > peakAbs) peakAbs = absS
+                        sq += s.toDouble() * s.toDouble()
                     }
                     val rms = (sqrt(sq / read) / 32768.0).toFloat()
-                    onRms((rms / 0.15f).coerceIn(0f, 1f))
+                    val crestFactor = (peakAbs / 32768.0f) / rms.coerceAtLeast(0.005f)
+                    onRms((rms / 0.16f).coerceIn(0f, 1f))
 
-                    if (rms > threshold) {
+                    // Reject sharp knocks / table taps / clatter (high crest factor or sudden huge jump)
+                    val isSharpKnock = crestFactor > 5.2f || (rms > prevRms * 5.0f && hotFrames == 0)
+                    prevRms = rms * 0.6f + prevRms * 0.4f
+
+                    if (rms > threshold && !isSharpKnock) {
                         hotFrames++
-                        if (hotFrames >= 3) {
+                        // Require ~320ms of sustained voice-like audio before interrupting AI
+                        if (hotFrames >= 4) {
                             withContext(Dispatchers.Main) {
                                 if (isSpeaking()) onInterrupt()
                             }
                             break
                         }
                     } else if (hotFrames > 0) {
-                        hotFrames--
+                        hotFrames = (hotFrames - 1).coerceAtLeast(0)
                     }
                 }
             } catch (_: Exception) {

@@ -284,7 +284,7 @@ class AppState(context: Context) {
     fun recordAutoVoiceSample(
         features: List<Float>,
         detectedGender: String? = null,
-        threshold: Float = 0.84f
+        threshold: Float = 0.87f
     ): VoiceAutoLearner.TurnMatch {
         if (features.isEmpty()) return VoiceAutoLearner.TurnMatch.Skipped
         if (voiceProfiles.isEmpty()) {
@@ -381,6 +381,7 @@ class AppState(context: Context) {
             askBeforeOtherSpeaker = prefs.getBoolean("ask_other_speaker", true),
             showHinglishHints = prefs.getBoolean("show_hinglish", true),
             voiceSpeed = prefs.getFloat("voice_speed", 1.0f),
+            englishLevel = prefs.getString("english_level", "Intermediate") ?: "Intermediate",
             userLevel = prefs.getString("user_level", "Not tested") ?: "Not tested"
         )
     }
@@ -411,6 +412,7 @@ class AppState(context: Context) {
             .putBoolean("ask_other_speaker", newSettings.askBeforeOtherSpeaker)
             .putBoolean("show_hinglish", newSettings.showHinglishHints)
             .putFloat("voice_speed", newSettings.voiceSpeed)
+            .putString("english_level", newSettings.englishLevel)
             .putString("user_level", newSettings.userLevel)
             .apply()
     }

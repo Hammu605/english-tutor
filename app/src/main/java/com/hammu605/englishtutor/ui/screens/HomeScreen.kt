@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hammu605.englishtutor.data.AppState
@@ -68,6 +69,7 @@ private enum class NodeAction { CALL, CHAT, SPELLING }
 
 private data class JourneyNode(
     val step: Int,
+    val chapter: Int,
     val title: String,
     val subtitle: String,
     val emoji: String,
@@ -76,9 +78,16 @@ private data class JourneyNode(
     val done: Boolean = false
 )
 
+private val chapterTitles = mapOf(
+    1 to ("CHAPTER 1" to "Daily Foundations"),
+    2 to ("CHAPTER 2" to "Real-World Talk"),
+    3 to ("CHAPTER 3" to "Work & Confidence"),
+    4 to ("CHAPTER 4" to "Fluency Mastery")
+)
+
 /**
- * Guided Learning Journey Home screen with winding curved path,
- * active pulsing node, live XP/streak header, and quick Call / Chat / Spelling access.
+ * Guided Learning Journey Home screen with 24 steps across 4 chapters,
+ * clean responsive XP/streak header, and quick Call / Chat / Spelling access.
  */
 @Composable
 fun HomeScreen(
@@ -92,27 +101,52 @@ fun HomeScreen(
     val rightCount = appState.spellingRecords.count { it.isCorrect }
     val wrongCount = appState.spellingRecords.count { !it.isCorrect }
     val wordsSpoken = appState.wordsSpoken
+    val totalWords = appState.allSpellingWords().size
 
-    val scenarios = ContentRepository.scenarios
+    val sc = ContentRepository.scenarios
+    fun scId(i: Int) = sc.getOrNull(i % sc.size)?.id
+
     val nodes = listOf(
-        JourneyNode(1, "Daily Small Talk", "Warm up with a 1-min call", "💬", NodeAction.CALL, scenarios.getOrNull(0)?.id, done = wordsSpoken >= 10),
-        JourneyNode(2, "Spelling Drill", "${appState.allSpellingWords().size} words • $rightCount right", "✍️", NodeAction.SPELLING, done = rightCount >= 3),
-        JourneyNode(3, "Cafe & Orders", "Chat naturally & get tips", "🍽️", NodeAction.CHAT, scenarios.getOrNull(2)?.id, done = appState.completedLessons.isNotEmpty()),
-        JourneyNode(4, "Job Interview", "Introduce yourself confidently", "💼", NodeAction.CALL, scenarios.getOrNull(1)?.id, done = wordsSpoken >= 60),
-        JourneyNode(5, "Revise Weak Words", "$wrongCount wrong words waiting", "🧠", NodeAction.SPELLING, done = rightCount >= 10),
-        JourneyNode(6, "Airport & Travel", "Real-world travel voice call", "✈️", NodeAction.CALL, scenarios.getOrNull(3)?.id, done = wordsSpoken >= 120)
+        // Chapter 1: Daily Foundations
+        JourneyNode(1, 1, "Daily Small Talk", "Warm up with a quick voice call", "💬", NodeAction.CALL, scId(0), wordsSpoken >= 10),
+        JourneyNode(2, 1, "Spelling Kickoff", "$totalWords words • $rightCount right", "✍️", NodeAction.SPELLING, done = rightCount >= 3),
+        JourneyNode(3, 1, "About Yourself", "Introduce your name & city clearly", "🙋", NodeAction.CALL, scId(0), wordsSpoken >= 30),
+        JourneyNode(4, 1, "Cafe & Orders", "Order food & chat politely", "🍽️", NodeAction.CHAT, scId(2), appState.completedLessons.isNotEmpty()),
+        JourneyNode(5, 1, "Fix Weak Words", "$wrongCount wrong words to revise", "🧠", NodeAction.SPELLING, done = rightCount >= 8),
+        JourneyNode(6, 1, "Morning Routine", "Talk about your daily habits", "🌅", NodeAction.CALL, scId(0), wordsSpoken >= 60),
+        // Chapter 2: Real-World Talk
+        JourneyNode(7, 2, "Meeting New People", "Start friendly conversations", "🤝", NodeAction.CHAT, scId(0), wordsSpoken >= 90),
+        JourneyNode(8, 2, "Shopping & Prices", "Ask rates & negotiate politely", "🛍️", NodeAction.CALL, scId(2), wordsSpoken >= 120),
+        JourneyNode(9, 2, "Daily Spelling Set", "Generate +10 fresh AI words", "🔤", NodeAction.SPELLING, done = rightCount >= 14),
+        JourneyNode(10, 2, "Asking Directions", "Navigate streets in English", "🗺️", NodeAction.CHAT, scId(3), wordsSpoken >= 150),
+        JourneyNode(11, 2, "Phone Etiquette", "Sound natural on phone calls", "📞", NodeAction.CALL, scId(0), wordsSpoken >= 180),
+        JourneyNode(12, 2, "Weather & Plans", "Talk about weekend plans", "⛅", NodeAction.CHAT, scId(0), wordsSpoken >= 210),
+        // Chapter 3: Work & Confidence
+        JourneyNode(13, 3, "Job Interview Prep", "Answer HR questions smoothly", "💼", NodeAction.CALL, scId(1), wordsSpoken >= 250),
+        JourneyNode(14, 3, "Office Spelling", "Master workplace vocabulary", "🏢", NodeAction.SPELLING, done = rightCount >= 22),
+        JourneyNode(15, 3, "Airport & Travel", "Check-in & immigration talk", "✈️", NodeAction.CALL, scId(3), wordsSpoken >= 300),
+        JourneyNode(16, 3, "Team Meetings", "Share ideas with confidence", "🗣️", NodeAction.CHAT, scId(1), wordsSpoken >= 350),
+        JourneyNode(17, 3, "Handling Complaints", "Stay calm & polite in English", "🎧", NodeAction.CALL, scId(2), wordsSpoken >= 400),
+        JourneyNode(18, 3, "Email Phrasing", "Chat & review formal sentences", "📧", NodeAction.CHAT, scId(1), wordsSpoken >= 450),
+        // Chapter 4: Fluency Mastery
+        JourneyNode(19, 4, "Storytelling Call", "Describe your best memory", "📖", NodeAction.CALL, scId(0), wordsSpoken >= 520),
+        JourneyNode(20, 4, "Hard Words Drill", "Conquer tricky spellings", "🏆", NodeAction.SPELLING, done = rightCount >= 32),
+        JourneyNode(21, 4, "Express Opinions", "Agree & disagree naturally", "💡", NodeAction.CHAT, scId(1), wordsSpoken >= 600),
+        JourneyNode(22, 4, "Rapid Q&A Call", "Think fast in Indian English", "⚡", NodeAction.CALL, scId(0), wordsSpoken >= 700),
+        JourneyNode(23, 4, "AI Word Challenge", "Zero-mistake spelling streak", "🔥", NodeAction.SPELLING, done = rightCount >= 40),
+        JourneyNode(24, 4, "Fluency Finale", "Full free-talk voice session", "🎯", NodeAction.CALL, scId(3), wordsSpoken >= 850)
     )
     val activeIdx = nodes.indexOfFirst { !it.done }.let { if (it < 0) nodes.lastIndex else it }
 
     fun launchNode(node: JourneyNode) {
         when (node.action) {
             NodeAction.CALL -> {
-                val sc = scenarios.firstOrNull { it.id == node.scenarioId } ?: scenarios.first()
-                onStartCall(sc)
+                val target = sc.firstOrNull { it.id == node.scenarioId } ?: sc.first()
+                onStartCall(target)
             }
             NodeAction.CHAT -> {
-                val sc = scenarios.firstOrNull { it.id == node.scenarioId } ?: scenarios.first()
-                onOpenScenario(sc)
+                val target = sc.firstOrNull { it.id == node.scenarioId } ?: sc.first()
+                onOpenScenario(target)
             }
             NodeAction.SPELLING -> onOpenSpelling()
         }
@@ -122,10 +156,10 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(BgDark),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Top Journey Header + Real XP & Streak
+        // Fixed Top Header: weighted title so Streak/XP pills never break layout
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -133,20 +167,31 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
                         Text(
-                            text = "Your Learning Journey",
-                            style = MaterialTheme.typography.headlineMedium,
+                            text = "Learning Journey",
+                            style = MaterialTheme.typography.headlineSmall,
                             color = TextPrimary,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Level $level • ${appState.wordsSpoken} words spoken",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TextSecondary
+                            text = "Lvl $level • ${appState.settings.englishLevel} • ${appState.wordsSpoken} words",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         HeaderPill(Icons.Default.LocalFireDepartment, "${appState.streakDays}", AmberAccent)
                         HeaderPill(Icons.Default.Bolt, "${appState.xp}", PurplePrimary)
                     }
@@ -175,7 +220,7 @@ fun HomeScreen(
                     tint = MintAccent,
                     bg = MintDim,
                     modifier = Modifier.weight(1f),
-                    onClick = { onStartCall(scenarios.first()) }
+                    onClick = { onStartCall(sc.first()) }
                 )
                 QuickChip(
                     icon = Icons.Default.Chat,
@@ -183,7 +228,7 @@ fun HomeScreen(
                     tint = PurplePrimary,
                     bg = PurpleDim,
                     modifier = Modifier.weight(1f),
-                    onClick = { onOpenScenario(scenarios.first()) }
+                    onClick = { onOpenScenario(sc.first()) }
                 )
                 QuickChip(
                     icon = Icons.Default.Spellcheck,
@@ -196,54 +241,60 @@ fun HomeScreen(
             }
         }
 
-        // Chapter Banner Card (like Screenshot 3)
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = CardDark),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color(0xFF2B2342), CardDark)
-                            )
-                        )
-                        .padding(horizontal = 18.dp, vertical = 14.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "CHAPTER 1",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = PurplePrimary,
-                            letterSpacing = 1.2.sp
-                        )
-                        Text(
-                            text = "Daily Fluency & Spelling",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
+        // 24 Steps across 4 Chapters with curved dashed connectors
+        nodes.forEachIndexed { index, node ->
+            val showChapterBanner = index == 0 || nodes[index - 1].chapter != node.chapter
+            if (showChapterBanner) {
+                val (tag, title) = chapterTitles[node.chapter] ?: ("CHAPTER ${node.chapter}" to "Practice")
+                item(key = "chapter_${node.chapter}") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = CardDark),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = if (index == 0) 2.dp else 10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(Color(0xFF2B2342), CardDark)
+                                    )
+                                )
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = tag,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = PurplePrimary,
+                                    letterSpacing = 1.2.sp
+                                )
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // Winding Dashed Path with Alternating Lesson Nodes
-        nodes.forEachIndexed { index, node ->
-            item(key = node.step) {
+            item(key = "step_${node.step}") {
                 val isLeft = index % 2 == 0
                 val isActive = index == activeIdx
-                val isLocked = !node.done && index > activeIdx + 1
+                val isLocked = !node.done && index > activeIdx + 2
+                val nextSameChapter = index < nodes.lastIndex && nodes[index + 1].chapter == node.chapter
 
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(enabled = !isLocked) { launchNode(node) }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = if (isLeft) Arrangement.Start else Arrangement.End
                     ) {
@@ -255,15 +306,14 @@ fun HomeScreen(
                                 alignEnd = true,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(end = 16.dp),
+                                    .padding(end = 14.dp),
                                 onStart = { launchNode(node) }
                             )
                         }
 
-                        // Circular Node
                         Box(
                             modifier = Modifier
-                                .size(if (isActive) 84.dp else 68.dp)
+                                .size(if (isActive) 80.dp else 64.dp)
                                 .background(
                                     when {
                                         node.done -> MintDim
@@ -284,9 +334,9 @@ fun HomeScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             when {
-                                node.done -> Icon(Icons.Default.Check, null, tint = MintAccent, modifier = Modifier.size(30.dp))
-                                isLocked -> Icon(Icons.Default.Lock, null, tint = TextSecondary, modifier = Modifier.size(22.dp))
-                                else -> Text(node.emoji, fontSize = if (isActive) 30.sp else 24.sp)
+                                node.done -> Icon(Icons.Default.Check, null, tint = MintAccent, modifier = Modifier.size(28.dp))
+                                isLocked -> Icon(Icons.Default.Lock, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+                                else -> Text(node.emoji, fontSize = if (isActive) 28.sp else 22.sp)
                             }
                         }
 
@@ -298,21 +348,20 @@ fun HomeScreen(
                                 alignEnd = false,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(start = 16.dp),
+                                    .padding(start = 14.dp),
                                 onStart = { launchNode(node) }
                             )
                         }
                     }
 
-                    // Curved dashed connector to next node
-                    if (index < nodes.lastIndex) {
+                    if (nextSameChapter) {
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(38.dp)
+                                .height(32.dp)
                         ) {
-                            val startX = if (isLeft) 34.dp.toPx() else size.width - 34.dp.toPx()
-                            val endX = if (isLeft) size.width - 34.dp.toPx() else 34.dp.toPx()
+                            val startX = if (isLeft) 32.dp.toPx() else size.width - 32.dp.toPx()
+                            val endX = if (isLeft) size.width - 32.dp.toPx() else 32.dp.toPx()
                             val path = Path().apply {
                                 moveTo(startX, 0f)
                                 cubicTo(
@@ -325,13 +374,13 @@ fun HomeScreen(
                                 path = path,
                                 color = if (node.done) MintAccent.copy(alpha = 0.55f) else PurplePrimary.copy(alpha = 0.32f),
                                 style = Stroke(
-                                    width = 2.5.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                                    width = 2.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 9f), 0f)
                                 )
                             )
                             drawCircle(
                                 color = if (node.done) MintAccent else PurplePrimary.copy(alpha = 0.5f),
-                                radius = 4.dp.toPx(),
+                                radius = 3.5.dp.toPx(),
                                 center = Offset(startX, 2f)
                             )
                         }
@@ -340,7 +389,7 @@ fun HomeScreen(
             }
         }
 
-        item { Spacer(Modifier.height(12.dp)) }
+        item { Spacer(Modifier.height(14.dp)) }
     }
 }
 
@@ -356,27 +405,32 @@ private fun NodeLabelBlock(
     Column(
         modifier = modifier,
         horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             text = "STEP ${node.step}",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = when {
                 node.done -> MintAccent
                 isActive -> PurplePrimary
                 else -> TextSecondary
-            }
+            },
+            fontWeight = FontWeight.SemiBold
         )
         Text(
             text = node.title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = if (isLocked) TextSecondary else TextPrimary
+            color = if (isLocked) TextSecondary else TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = node.subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
         if (isActive) {
             Spacer(Modifier.height(4.dp))
@@ -384,12 +438,12 @@ private fun NodeLabelBlock(
                 onClick = onStart,
                 colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
                 shape = RoundedCornerShape(18.dp),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-                modifier = Modifier.height(34.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.height(32.dp)
             ) {
                 Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(16.dp), tint = Color(0xFF1A1033))
                 Spacer(Modifier.width(4.dp))
-                Text("Start", color = Color(0xFF1A1033), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Start", color = Color(0xFF1A1033), fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
         }
     }
@@ -403,15 +457,15 @@ private fun HeaderPill(
 ) {
     Surface(
         color = CardDark,
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(14.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
-            Text(value, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
+            Text(value, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
         }
     }
 }
@@ -436,9 +490,9 @@ private fun QuickChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(label, color = tint, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(label, color = tint, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
         }
     }
 }
