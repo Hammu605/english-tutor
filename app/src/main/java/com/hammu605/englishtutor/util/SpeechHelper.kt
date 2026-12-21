@@ -85,6 +85,37 @@ class SpeechHelper(private val context: Context) {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
+    private fun detectLocaleForText(text: String, fallbackTag: String): Locale {
+        val hasDevanagari = text.any { it in '\u0900'..'\u097F' }
+        val hasGurmukhi = text.any { it in '\u0A00'..'\u0A7F' }
+        return when {
+            hasDevanagari -> Locale("hi", "IN")
+            hasGurmukhi -> Locale("pa", "IN")
+            fallbackTag.equals("en-US", ignoreCase = true) -> Locale.US
+            else -> Locale("en", "IN")
+        }
+    }
+
+    private fun applyBestVoiceForLocale(target: Locale) {
+        val engine = tts ?: return
+        try {
+            engine.language = target
+            val voices = engine.voices ?: return
+            val match = voices.firstOrNull {
+                it.locale.language == target.language &&
+                    it.locale.country.equals(target.country, ignoreCase = true) &&
+                    !it.isNetworkConnectionRequired
+            } ?: voices.firstOrNull {
+                it.locale.language == target.language &&
+                    it.locale.country.equals(target.country, ignoreCase = true)
+            } ?: voices.firstOrNull {
+                it.locale.language == target.language
+            }
+            if (match != null) engine.voice = match
+        } catch (_: Exception) {
+        }
+    }
+
     fun speak(
         text: String,
         speed: Float = 1.0f,
@@ -98,12 +129,8 @@ class SpeechHelper(private val context: Context) {
         }
         stopSpeaking()
         pendingDoneCallback = onDone
-        val locale = when {
-            languageTag.startsWith("hi", ignoreCase = true) -> Locale("hi", "IN")
-            languageTag.equals("en-US", ignoreCase = true) -> Locale.US
-            else -> Locale("en", "IN")
-        }
-        try { tts?.language = locale } catch (_: Exception) {}
+        val locale = detectLocaleForText(text, languageTag)
+        applyBestVoiceForLocale(locale)
         tts?.setAudioAttributes(buildAudioAttributes(earpieceMode))
         tts?.setSpeechRate(speed.coerceIn(0.6f, 1.5f))
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tutor_${System.currentTimeMillis()}")
@@ -157,9 +184,9 @@ class SpeechHelper(private val context: Context) {
 
     fun testVoice(settings: AppSettings, onResult: (Boolean, String) -> Unit) {
         val sample = if (settings.micLanguage.startsWith("hi", ignoreCase = true)) {
-            "Namaste! Aapka voice tutor ready hai. Chaliye English practice shuru karte hain."
+            "नमस्ते! आपका वॉइस ट्यूटर तैयार है। चलिए आज इंग्लिश प्रैक्टिस शुरू करते हैं।"
         } else {
-            "Hello! Your voice tutor is connected and ready to practice English with you."
+            "Hello! Your voice tutor is connected and ready to practice Indian English with you."
         }
         val key = settings.voiceApiKey.ifBlank {
             if (settings.voiceProvider == VoiceProvider.OPENAI_TTS) settings.apiKey else ""

@@ -52,36 +52,31 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.9.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.10.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.9.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.10.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.9
-          path: English-Tutor-v2.2.0-test.9.apk
+          name: English-Tutor-v2.2.0-test.10
+          path: English-Tutor-v2.2.0-test.10.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.9
+      - name: Create GitHub Prerelease v2.2.0-test.10
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.9
-          name: "English Tutor v2.2.0-test.9 (testing)"
+          tag_name: v2.2.0-test.10
+          name: "English Tutor v2.2.0-test.10 (testing)"
           body: |
-            **Testing branch (`v2.2.0-test.9`)** — same permanent signing key, updates directly over `v2.2.0-test.8` (`main` untouched).
+            **Testing branch (`v2.2.0-test.10`)** — same permanent signing key, updates directly over `v2.2.0-test.9` (`main` untouched).
 
             ### What's New
-            - **Home Screen Fixed + 24 Steps (4 Chapters):** Fixed Streak/XP header alignment & expanded journey from 6 to 24 steps across 4 chapters.
-            - **Knock / Clatter Rejection (`BargeInMonitor`):** Crest-factor & sustained-frame filtering ignores sudden knocks/bumps so the AI doesn't stop mid-sentence.
-            - **Native Script Rule (Devanagari Hindi):** AI writes Hindi in Devanagari (हिंदी) — never Roman Hinglish — and other languages in their native script for accurate TTS reading.
-            - **Full Single Replies (No Chunking):** Removed split reaction & chunked continuation for clean, fast full responses.
-            - **Default Earpiece Call Audio:** Phone calls start in earpiece mode by default; tap Speaker to toggle.
-            - **Enhanced Chat + Tap-Any-Word Translate + Summary:** Tap any word in AI messages or in the Practice Summary to see its Devanagari Hindi meaning & hear it.
-            - **Indian English + Level Selector:** Pick `Beginner` / `Elementary` / `Intermediate` / `Upper` / `Advanced` in Settings → General.
-            - **Voice Profile Fixes:** Asks name + Male/Female for every new speaker, saves only clear longer lines (up to 7 samples), and prevents gender words from overwriting names.
-            - **Cleanup:** Removed unused `DictateScreen.kt`.
-          files: English-Tutor-v2.2.0-test.9.apk
+            - **Smart Script-Aware TTS (`SpeechHelper.kt`):** Automatically detects Devanagari (`hi-IN`), Gurmukhi (`pa-IN`), and English (`en-IN`) text and switches to the matching on-device voice so Hindi & Indian names aren't spoken with an English accent.
+            - **Fish Audio Normalization (`FishAudioClient.kt`):** Added `normalize: true` & `latency: "balanced"` for cleaner Indian/Hindi pronunciation.
+            - **English-First Tutor Balance:** Keeps AI replies ~75–95% clear Indian English (so it doesn't flood with Hindi) with brief Devanagari Hindi hints only when helpful — never Roman Hinglish.
+            - **Spelling 10-Word Round Auto-Check:** Tapping `Next` without pressing `Check` now auto-checks in the background and saves to Right/Wrong lists. After every 10 words, a dedicated **Round Complete** popup shows the result for **ONLY those 10 words**.
+          files: English-Tutor-v2.2.0-test.10.apk
           draft: false
           prerelease: true

@@ -282,7 +282,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Tune,
                             tint = TextSecondary,
                             title = "General",
-                            subtitle = "Level: $englishLevel • v2.2.0-test.9"
+                            subtitle = "Level: $englishLevel • v2.2.0-test.10"
                         ) { page = SettingsPage.GENERAL }
                     }
                 }
@@ -905,7 +905,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("English Tutor v2.2.0-test.9", style = MaterialTheme.typography.titleMedium)
+                                Text("English Tutor v2.2.0-test.10", style = MaterialTheme.typography.titleMedium)
                                 Text("Same-key signing active — future updates install directly over this app.", style = MaterialTheme.typography.bodyMedium)
                                 Spacer(Modifier.height(4.dp))
                                 TextButton(onClick = {

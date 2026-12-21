@@ -182,11 +182,11 @@ object SmartTutorEngine {
 
     private fun scriptAndLevelRule(hindiMode: Boolean, englishLevel: String): String {
         val scriptRule = if (hindiMode) {
-            "STRICT SCRIPT RULE: Write ALL Hindi words ONLY in Devanagari script (हिंदी), NEVER in Roman Hinglish. If the user writes Punjabi or another language, reply in that language's native script (e.g. Gurmukhi ਪੰਜਾਬੀ) so text-to-speech reads it accurately. Mix natural Indian English phrases where helpful."
+            "LANGUAGE RULE: Speak primarily in clear, simple Indian English (about 75-80% English) so the learner practices speaking English. Use brief Hindi ONLY when explaining or encouraging, and write ALL Hindi words strictly in Devanagari script (हिंदी) — NEVER in Roman Hinglish. If using Punjabi or another language, use its native script (e.g. Gurmukhi ਪੰਜਾਬੀ)."
         } else {
-            "Use natural, warm Indian English (avoid awkward Western slang). If you include any Hindi word, write it in Devanagari script (हिंदी), never Roman Hinglish. If the user speaks another language, reply in its native script."
+            "LANGUAGE RULE: Reply in clear, natural Indian English (95%+ English). Avoid Western slang. Only if you include a Hindi word, write it strictly in Devanagari script (हिंदी) — NEVER in Roman Hinglish (never write 'kaise ho', 'aapka', 'samajh', 'nahi', 'accha' in English letters)."
         }
-        return "$scriptRule Target learner level: $englishLevel (adapt vocabulary & sentence length to $englishLevel level)."
+        return "$scriptRule Target learner level: $englishLevel (keep vocabulary & sentence length natural for $englishLevel level)."
     }
 
     private suspend fun callFastCall(

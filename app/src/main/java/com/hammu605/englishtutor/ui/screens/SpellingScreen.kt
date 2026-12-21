@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,6 +37,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -47,10 +49,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.hammu605.englishtutor.data.ai.SpellingWordGenerator
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -93,6 +99,10 @@ fun SpellingScreen(
     var isGenerating by remember { mutableStateOf(false) }
     var selectedTopic by remember { mutableStateOf("Daily English") }
     val topics = listOf("Daily English", "Office", "Travel", "College", "Hard Words")
+    val roundSize = 10
+    val sessionResults = remember { mutableStateListOf<Triple<SpellingWord, String, Boolean>>() }
+    var checkedCurrentInRound by remember { mutableStateOf(false) }
+    var showRoundSummary by remember { mutableStateOf(false) }
 
     val allWords = appState.allSpellingWords()
     val wrongRecords = appState.spellingRecords.filter { !it.isCorrect }
@@ -135,6 +145,16 @@ fun SpellingScreen(
         }
     }
 
+    fun recordIntoRound(word: SpellingWord, attempt: String, isCorrect: Boolean) {
+        if (!checkedCurrentInRound) {
+            sessionResults.add(Triple(word, attempt, isCorrect))
+            checkedCurrentInRound = true
+        }
+        if (sessionResults.size >= roundSize) {
+            showRoundSummary = true
+        }
+    }
+
     fun checkSpelling() {
         val attempt = userInput.trim()
         if (attempt.isBlank()) {
@@ -145,6 +165,7 @@ fun SpellingScreen(
         val isCorrect = normalizedAttempt == currentWord.word.lowercase()
         appState.recordSpellingResult(currentWord.word, attempt, isCorrect)
         lastResult = isCorrect to currentWord
+        recordIntoRound(currentWord, attempt, isCorrect)
         speechHelper.speak(
             if (isCorrect) "Correct! ${currentWord.word}" else "Not quite. The spelling is ${currentWord.word}",
             appState.settings
@@ -152,10 +173,25 @@ fun SpellingScreen(
     }
 
     fun nextWord() {
-        currentIndex = (currentIndex + 1) % activePool.size.coerceAtLeast(1)
+        // Auto-check in background if user tapped Next without tapping Check
+        if (!checkedCurrentInRound) {
+            val attempt = userInput.trim()
+            if (attempt.isNotBlank()) {
+                val isCorrect = attempt.replace(" ", "").lowercase() == currentWord.word.lowercase()
+                appState.recordSpellingResult(currentWord.word, attempt, isCorrect)
+                recordIntoRound(currentWord, attempt, isCorrect)
+            } else {
+                appState.recordSpellingResult(currentWord.word, "Skipped", false)
+                recordIntoRound(currentWord, "Skipped", false)
+            }
+        }
+        if (sessionResults.size < roundSize) {
+            currentIndex = (currentIndex + 1) % activePool.size.coerceAtLeast(1)
+        }
         userInput = ""
         showHint = false
         lastResult = null
+        checkedCurrentInRound = false
     }
 
     Column(
@@ -249,6 +285,45 @@ fun SpellingScreen(
                                 }) {
                                     Text(if (reviseWrongOnly) "All Words" else "Revise Wrong")
                                 }
+                            }
+                        }
+                    }
+
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Current 10-Word Round",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        "${sessionResults.size} / $roundSize  •  ${sessionResults.count { it.third }} right",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MintAccent
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { (sessionResults.size / roundSize.toFloat()).coerceIn(0f, 1f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(6.dp)),
+                                    color = MintAccent,
+                                    trackColor = CardElevated
+                                )
                             }
                         }
                     }
@@ -516,6 +591,80 @@ fun SpellingScreen(
                 }
             }
         }
+    }
+
+    // 10-Word Round Result Dialog (ONLY the 10 words just attempted)
+    if (showRoundSummary) {
+        val roundRight = sessionResults.count { it.third }
+        val roundPct = if (sessionResults.isNotEmpty()) (roundRight * 100 / sessionResults.size) else 0
+        AlertDialog(
+            onDismissRequest = { showRoundSummary = false },
+            containerColor = CardDark,
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Round Complete! $roundRight / ${sessionResults.size} ($roundPct%)", color = MintAccent, fontWeight = FontWeight.Bold)
+                    Text("Result for ONLY these ${sessionResults.size} words", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    sessionResults.forEachIndexed { i, (word, attempt, ok) ->
+                        Surface(
+                            color = if (ok) MintDim.copy(alpha = 0.45f) else Color(0xFF432028),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "${i + 1}. ${word.word}",
+                                        color = if (ok) MintAccent else CoralAccent,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        if (ok) "Correct (${attempt})" else "You wrote: $attempt",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextPrimary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { speechHelper.speak(word.word, appState.settings) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = PurplePrimary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        sessionResults.clear()
+                        checkedCurrentInRound = false
+                        showRoundSummary = false
+                        currentIndex = (currentIndex + 1) % activePool.size.coerceAtLeast(1)
+                        userInput = ""
+                        lastResult = null
+                        showHint = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                ) {
+                    Text("Start Next 10", color = Color(0xFF1A1033), fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }
 

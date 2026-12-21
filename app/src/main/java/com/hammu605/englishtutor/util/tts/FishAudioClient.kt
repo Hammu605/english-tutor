@@ -44,6 +44,8 @@ object FishAudioClient {
                 put("text", text)
                 put("format", "mp3")
                 put("mp3_bitrate", safeBitrate)
+                put("normalize", true)
+                put("latency", "balanced")
                 if (voiceId.isNotBlank()) put("reference_id", voiceId.trim())
             }
             conn = (URL("https://api.fish.audio/v1/tts").openConnection() as HttpURLConnection).apply {
