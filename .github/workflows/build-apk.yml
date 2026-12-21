@@ -52,32 +52,34 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.11.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.12.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.11.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.12.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.11
-          path: English-Tutor-v2.2.0-test.11.apk
+          name: English-Tutor-v2.2.0-test.12
+          path: English-Tutor-v2.2.0-test.12.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.11
+      - name: Create GitHub Prerelease v2.2.0-test.12
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.11
-          name: "English Tutor v2.2.0-test.11 (testing)"
+          tag_name: v2.2.0-test.12
+          name: "English Tutor v2.2.0-test.12 (testing)"
           body: |
-            **Testing branch (`v2.2.0-test.11`)** — same permanent signing key, updates directly over `v2.2.0-test.10` (`main` untouched).
+            **Testing branch (`v2.2.0-test.12`)** — same permanent signing key, updates directly over `v2.2.0-test.11` (`main` untouched).
 
             ### What's New
-            - **LINGUATUTOR AI Redesign:** Deep midnight-navy `#0D111C` / slate `#161E2E` cards with crisp borders, glowing mint `#2EE6B6` & purple `#9F7AEA` gradients, **Your Daily Mission** card on Home, and **Spelling Masterclass** radial audio button.
-            - **Playable Saved Voice Clips (`VoicePrintManager` + `SettingsScreen`):** Every profile now saves & plays real `.wav` audio clips right inside Voice Profiles (play, record extra clip, or delete).
-            - **Dynamic Context-Aware Chat Suggestions:** Bottom reply chips now auto-generate from the tutor's **latest message** with grammatically correct Indian English options.
-            - **Full-Message Translate Button:** Tap the translate icon on any AI bubble to translate the **entire message** into your chosen native language (`हिंदी` Devanagari or `ਪੰਜਾਬੀ` Gurmukhi).
-            - **Learning Language Pair Selector:** Choose **`हिंदी → English`** or **`ਪੰਜਾਬੀ → English`** in **Settings → General**.
-          files: English-Tutor-v2.2.0-test.11.apk
+            - **Fixed Chat Header & Chip Jitter (`SpeakScreen`):** Single-line header (no more wrapped `"Daily Small / Talk"`) and fixed-height `44.dp` suggestion chips so nothing jumps up/down.
+            - **100% On-Topic AI Consistency (`SmartTutorEngine`):** Never drops a real AI response for a random offline canned question!
+            - **Camera Book-Doubt Solver (`SpeakScreen`):** Tap the Camera icon in Chat to snap any English book page or screen and get an instant explanation via Gemini Vision.
+            - **AntiGem-Style Fast Earpiece Barge-In (`BargeInMonitor`):** Smaller `40ms` frames, `180ms` startup, and `0.042f` earpiece threshold so interrupting mid-sentence works smoothly.
+            - **Spelling Keyboard UX (`SpellingScreen`):** `CHECK ANSWER` and `Next` are now pinned right above the keyboard via `imePadding()` + `ImeAction.Done`.
+            - **Centered Snake Path Home Screen (`HomeScreen`):** Tighter centered curved path with realistic mastery/30-min speaking goals.
+            - **10-Question AI Quiz Generator (`AiQuizGenerator` + `CoursesScreen`):** Generate endless fresh 10-question English tests on any chapter with explanations & live score.
+          files: English-Tutor-v2.2.0-test.12.apk
           draft: false
           prerelease: true

@@ -1,5 +1,10 @@
 package com.hammu605.englishtutor.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.PhotoCamera
+import java.io.ByteArrayOutputStream
+import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -141,6 +146,24 @@ fun SpeakScreen(
     var translationsByMsgId by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
     var translatingMsgId by remember { mutableStateOf<Long?>(null) }
     val nativeLangLabel = if (appState.settings.nativeLanguage.equals("Punjabi", ignoreCase = true)) "ਪੰਜਾਬੀ" else "हिंदी"
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) {
+            val stream = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, stream)
+            val bytes = stream.toByteArray()
+            val q = inputText.trim().ifBlank { "Please read and explain this page simply." }
+            inputText = ""
+            messages.add(ChatMessage(id = System.currentTimeMillis(), isUser = true, text = "📷 $q"))
+            isThinking = true
+            scope.launch {
+                val explanation = SmartTutorEngine.explainBookPhoto(bytes, q, appState.settings)
+                messages.add(ChatMessage(id = System.currentTimeMillis() + 1, isUser = false, text = explanation))
+                appState.persistChatMessages(selectedScenario.id, messages)
+                isThinking = false
+                speechHelper.speak(explanation, appState.settings)
+            }
+        }
+    }
     var activeSpeakerName by remember {
         mutableStateOf(
             appState.voiceProfiles.firstOrNull { it.isPrimary }?.name
@@ -442,19 +465,35 @@ fun SpeakScreen(
             .fillMaxSize()
             .background(BgDark)
     ) {
-        // Header + Mode toggle
+        // Crisp single-line header (never wraps or overlaps)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("${selectedScenario.emoji} ${selectedScenario.title}", style = MaterialTheme.typography.titleLarge)
-                Text("Role: ${selectedScenario.role} • ${selectedScenario.goal}", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            ) {
+                Text(
+                    "${selectedScenario.emoji} ${selectedScenario.title}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${selectedScenario.role} • ${appState.settings.englishLevel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = {
                         showSummaryDialog = true
@@ -778,9 +817,13 @@ fun SpeakScreen(
                 }
             }
 
-            // Dynamic Context-Aware Reply Suggestion Chips
+            // Dynamic Context-Aware Reply Suggestion Chips (fixed height so zero jitter!)
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(dynamicSuggestions) { reply ->
@@ -788,14 +831,22 @@ fun SpeakScreen(
                         color = CardDark,
                         border = BorderStroke(1.dp, PurplePrimary.copy(alpha = 0.45f)),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.clickable { sendMessage(reply) }
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clickable { sendMessage(reply) }
                     ) {
-                        Text(
-                            text = reply,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextPrimary
-                        )
+                        androidx.compose.foundation.layout.Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        ) {
+                            Text(
+                                text = reply,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -841,9 +892,17 @@ fun SpeakScreen(
                     )
                 )
                 IconButton(
+                    onClick = { cameraLauncher.launch(null) },
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(CardElevated, CircleShape)
+                ) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = "Scan book photo", tint = AmberAccent, modifier = Modifier.size(20.dp))
+                }
+                IconButton(
                     onClick = { toggleMic() },
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(44.dp)
                         .background(if (isListening) CoralAccent else MintAccent, CircleShape)
                 ) {
                     Icon(

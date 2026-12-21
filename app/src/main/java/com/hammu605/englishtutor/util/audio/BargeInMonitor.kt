@@ -34,9 +34,10 @@ class BargeInMonitor(private val scope: CoroutineScope) {
         stop(onArmedChanged)
         onArmedChanged(true)
         job = scope.launch(Dispatchers.IO) {
-            delay(380L)
+            // Fast 180ms startup like AntiGem live call (was 380ms)
+            delay(180L)
             val sampleRate = 16000
-            val chunkSamples = 1280
+            val chunkSamples = 640 // 40ms frames for instant barge-in response
             val minBuf = AudioRecord.getMinBufferSize(
                 sampleRate,
                 AudioFormat.CHANNEL_IN_MONO,
@@ -73,7 +74,7 @@ class BargeInMonitor(private val scope: CoroutineScope) {
 
                 recorder.startRecording()
                 val buf = ShortArray(chunkSamples)
-                val threshold = if (earpieceMode) 0.068f else 0.145f
+                val threshold = if (earpieceMode) 0.042f else 0.125f
                 var hotFrames = 0
                 var prevRms = 0.01f
 
@@ -90,16 +91,16 @@ class BargeInMonitor(private val scope: CoroutineScope) {
                     }
                     val rms = (sqrt(sq / read) / 32768.0).toFloat()
                     val crestFactor = (peakAbs / 32768.0f) / rms.coerceAtLeast(0.005f)
-                    onRms((rms / 0.16f).coerceIn(0f, 1f))
+                    onRms((rms / 0.15f).coerceIn(0f, 1f))
 
-                    // Reject sharp knocks / table taps / clatter (high crest factor or sudden huge jump)
-                    val isSharpKnock = crestFactor > 5.2f || (rms > prevRms * 5.0f && hotFrames == 0)
-                    prevRms = rms * 0.6f + prevRms * 0.4f
+                    // Ignore only extreme sharp knocks/clatters so normal human earpiece voice interrupts easily
+                    val isSharpKnock = crestFactor > 7.5f || (rms > prevRms * 7.5f && hotFrames == 0)
+                    prevRms = rms * 0.65f + prevRms * 0.35f
 
                     if (rms > threshold && !isSharpKnock) {
                         hotFrames++
-                        // Require ~320ms of sustained voice-like audio before interrupting AI
-                        if (hotFrames >= 4) {
+                        // ~120ms of sustained speech triggers instant AntiGem-style interruption
+                        if (hotFrames >= 3) {
                             withContext(Dispatchers.Main) {
                                 if (isSpeaking()) onInterrupt()
                             }

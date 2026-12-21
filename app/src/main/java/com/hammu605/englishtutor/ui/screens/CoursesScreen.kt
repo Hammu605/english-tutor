@@ -14,7 +14,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import com.hammu605.englishtutor.data.QuizQuestion
+import com.hammu605.englishtutor.data.ai.AiQuizGenerator
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -69,9 +83,36 @@ fun CoursesScreen(
     onRequestMicPermission: () -> Boolean,
     onNotify: (String) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
     var activeLesson by remember { mutableStateOf<Lesson?>(null) }
     var activeWorksheet by remember { mutableStateOf<WorksheetItem?>(null) }
+    var selectedQuizTopic by remember { mutableStateOf(AiQuizGenerator.TOPICS.first()) }
+    var isGeneratingQuiz by remember { mutableStateOf(false) }
+    var aiQuizQuestions by remember { mutableStateOf<List<QuizQuestion>?>(null) }
+    var aiQuizIndex by remember { mutableIntStateOf(0) }
+    var aiQuizSelected by remember { mutableStateOf<Int?>(null) }
+    var aiQuizCorrectCount by remember { mutableIntStateOf(0) }
+    var aiQuizFinished by remember { mutableStateOf(false) }
+    var lastQuizResult by remember { mutableStateOf<String?>(null) }
+
+    fun startNewTenQuestionQuiz(topic: String) {
+        if (isGeneratingQuiz) return
+        isGeneratingQuiz = true
+        scope.launch {
+            val res = AiQuizGenerator.generateTenQuestionQuiz(topic, appState.settings)
+            isGeneratingQuiz = false
+            res.onSuccess { list ->
+                aiQuizQuestions = list
+                aiQuizIndex = 0
+                aiQuizSelected = null
+                aiQuizCorrectCount = 0
+                aiQuizFinished = false
+            }.onFailure { err ->
+                onNotify(err.message ?: "Could not generate quiz.")
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -143,8 +184,53 @@ fun CoursesScreen(
         } else if (selectedTab == 1) {
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = CardDark),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("AI 10-Question Practice Test", style = MaterialTheme.typography.titleMedium, color = PurplePrimary)
+                            Text("Pick any English chapter & generate a fresh 10-question test anytime.", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(AiQuizGenerator.TOPICS) { t ->
+                                    FilterChip(
+                                        selected = selectedQuizTopic == t,
+                                        onClick = { selectedQuizTopic = t },
+                                        label = { Text(t, fontSize = 11.sp) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = PurpleDim,
+                                            selectedLabelColor = PurplePrimary
+                                        )
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = { startNewTenQuestionQuiz(selectedQuizTopic) },
+                                enabled = !isGeneratingQuiz,
+                                colors = ButtonDefaults.buttonColors(containerColor = MintAccent),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (isGeneratingQuiz) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF0A1F18))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Generating 10 Questions…", color = Color(0xFF0A1F18), fontWeight = FontWeight.Bold)
+                                } else {
+                                    Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(16.dp), tint = Color(0xFF0A1F18))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Start 10-Q Test ($selectedQuizTopic)", color = Color(0xFF0A1F18), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                            }
+                            lastQuizResult?.let {
+                                Text("Last Result: $it", style = MaterialTheme.typography.labelMedium, color = MintAccent)
+                            }
+                        }
+                    }
+                }
                 items(ContentRepository.worksheets) { ws ->
                     val done = appState.completedWorksheets.contains(ws.id)
                     Card(
@@ -253,6 +339,129 @@ fun CoursesScreen(
                 if (isCorrect) onNotify("Correct! +${ws.xpReward} XP & +${ws.gemReward} Gems")
             },
             onDismiss = { activeWorksheet = null }
+        )
+    }
+
+    aiQuizQuestions?.let { quizList ->
+        val total = quizList.size
+        AlertDialog(
+            onDismissRequest = { aiQuizQuestions = null },
+            containerColor = CardDark,
+            title = {
+                if (aiQuizFinished) {
+                    val pct = if (total > 0) (aiQuizCorrectCount * 100 / total) else 0
+                    Text("Test Complete! $aiQuizCorrectCount / $total ($pct%)", color = MintAccent, fontWeight = FontWeight.Bold)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("$selectedQuizTopic • Q${aiQuizIndex + 1}/$total", color = PurplePrimary, style = MaterialTheme.typography.titleMedium)
+                        LinearProgressIndicator(
+                            progress = { ((aiQuizIndex + 1) / total.toFloat()).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)),
+                            color = MintAccent,
+                            trackColor = CardElevated
+                        )
+                    }
+                }
+            },
+            text = {
+                if (aiQuizFinished) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Score saved for $selectedQuizTopic. Practice again with a brand-new set anytime!",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextPrimary
+                        )
+                        Text("XP earned: +${aiQuizCorrectCount * 5}", color = AmberAccent, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    val cur = quizList[aiQuizIndex]
+                    Column(
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(cur.question, style = MaterialTheme.typography.bodyLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                        cur.options.forEachIndexed { optIdx, opt ->
+                            val isSelected = aiQuizSelected == optIdx
+                            val isCorrect = optIdx == cur.correctIndex
+                            val bg = when {
+                                aiQuizSelected == null -> CardElevated
+                                isCorrect -> MintDim
+                                isSelected && !isCorrect -> Color(0xFF432028)
+                                else -> CardElevated
+                            }
+                            Surface(
+                                color = bg,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = aiQuizSelected == null) {
+                                        aiQuizSelected = optIdx
+                                        if (optIdx == cur.correctIndex) aiQuizCorrectCount++
+                                    }
+                            ) {
+                                Text(
+                                    text = "${('A' + optIdx)}. $opt",
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    color = if (aiQuizSelected != null && isCorrect) MintAccent else TextPrimary,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                        if (aiQuizSelected != null) {
+                            Surface(
+                                color = PurpleDim.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "Rule: ${cur.explanation}",
+                                    modifier = Modifier.padding(10.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (aiQuizFinished) {
+                    Button(
+                        onClick = {
+                            lastQuizResult = "$selectedQuizTopic: $aiQuizCorrectCount/$total"
+                            aiQuizQuestions = null
+                            startNewTenQuestionQuiz(selectedQuizTopic)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                    ) { Text("Generate New 10-Q Test", fontWeight = FontWeight.Bold) }
+                } else {
+                    Button(
+                        onClick = {
+                            if (aiQuizIndex < total - 1) {
+                                aiQuizIndex++
+                                aiQuizSelected = null
+                            } else {
+                                lastQuizResult = "$selectedQuizTopic: $aiQuizCorrectCount/$total"
+                                aiQuizFinished = true
+                            }
+                        },
+                        enabled = aiQuizSelected != null,
+                        colors = ButtonDefaults.buttonColors(containerColor = MintAccent)
+                    ) {
+                        Text(
+                            if (aiQuizIndex < total - 1) "Next Question" else "See Result",
+                            color = Color(0xFF0A1F18),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    if (aiQuizFinished) lastQuizResult = "$selectedQuizTopic: $aiQuizCorrectCount/$total"
+                    aiQuizQuestions = null
+                }) { Text("Close") }
+            }
         )
     }
 }

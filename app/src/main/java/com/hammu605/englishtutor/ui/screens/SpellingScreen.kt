@@ -3,6 +3,10 @@ package com.hammu605.englishtutor.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -201,6 +205,7 @@ fun SpellingScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(BgDark)
+            .imePadding()
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Text("Spelling Masterclass", style = MaterialTheme.typography.headlineMedium)
@@ -223,8 +228,9 @@ fun SpellingScreen(
         when (selectedTab) {
             0 -> {
                 LazyColumn(
+                    modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
                         Card(
@@ -420,6 +426,8 @@ fun SpellingScreen(
                                 modifier = Modifier.weight(1f),
                                 label = { Text("Write spelling here") },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { checkSpelling() }),
                                 shape = RoundedCornerShape(16.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = PurplePrimary,
@@ -443,35 +451,6 @@ fun SpellingScreen(
                                     .background(MintDim, CircleShape)
                             ) {
                                 Icon(Icons.Default.Mic, contentDescription = "Speak spelling", tint = MintAccent)
-                            }
-                        }
-                    }
-
-                    // Action Buttons
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = { checkSpelling() },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MintAccent),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text("CHECK ANSWER", color = Color(0xFF0A1F18), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            }
-                            Button(
-                                onClick = { nextWord() },
-                                modifier = Modifier.height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = CardElevated, contentColor = TextPrimary),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Icon(Icons.Default.SkipNext, null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Next")
                             }
                         }
                     }
@@ -515,6 +494,35 @@ fun SpellingScreen(
                                 }
                             }
                         }
+                    }
+                }
+                // Pinned bottom action bar — ALWAYS visible above keyboard!
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SurfaceDark)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { checkSpelling() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MintAccent),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("CHECK ANSWER", color = Color(0xFF0A1F18), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                    Button(
+                        onClick = { nextWord() },
+                        modifier = Modifier.height(46.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CardElevated, contentColor = TextPrimary),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Default.SkipNext, null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Next")
                     }
                 }
             }

@@ -323,7 +323,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Tune,
                             tint = TextSecondary,
                             title = "General",
-                            subtitle = "${if (nativeLanguage == "Punjabi") "ਪੰਜਾਬੀ" else "हिंदी"} → EN • $englishLevel • v2.2.0-test.11"
+                            subtitle = "${if (nativeLanguage == "Punjabi") "ਪੰਜਾਬੀ" else "हिंदी"} → EN • $englishLevel • v2.2.0-test.12"
                         ) { page = SettingsPage.GENERAL }
                     }
                 }
@@ -1039,7 +1039,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("English Tutor v2.2.0-test.11", style = MaterialTheme.typography.titleMedium)
+                                Text("English Tutor v2.2.0-test.12", style = MaterialTheme.typography.titleMedium)
                                 Text("Same-key signing active — future updates install directly over this app.", style = MaterialTheme.typography.bodyMedium)
                                 Spacer(Modifier.height(4.dp))
                                 TextButton(onClick = {

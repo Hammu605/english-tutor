@@ -108,34 +108,34 @@ fun HomeScreen(
     fun scId(i: Int) = sc.getOrNull(i % sc.size)?.id
 
     val nodes = listOf(
-        // Chapter 1: Daily Foundations
-        JourneyNode(1, 1, "Daily Small Talk", "Warm up with a quick voice call", "💬", NodeAction.CALL, scId(0), wordsSpoken >= 10),
-        JourneyNode(2, 1, "Spelling Kickoff", "$totalWords words • $rightCount right", "✍️", NodeAction.SPELLING, done = rightCount >= 3),
-        JourneyNode(3, 1, "About Yourself", "Introduce your name & city clearly", "🙋", NodeAction.CALL, scId(0), wordsSpoken >= 30),
-        JourneyNode(4, 1, "Cafe & Orders", "Order food & chat politely", "🍽️", NodeAction.CHAT, scId(2), appState.completedLessons.isNotEmpty()),
-        JourneyNode(5, 1, "Fix Weak Words", "$wrongCount wrong words to revise", "🧠", NodeAction.SPELLING, done = rightCount >= 8),
-        JourneyNode(6, 1, "Morning Routine", "Talk about your daily habits", "🌅", NodeAction.CALL, scId(0), wordsSpoken >= 60),
+        // Chapter 1: Daily Foundations (real practice & 30m milestone pacing)
+        JourneyNode(1, 1, "Daily Small Talk", "Speak 100+ words naturally", "💬", NodeAction.CALL, scId(0), wordsSpoken >= 100 && appState.minutesToday >= 10),
+        JourneyNode(2, 1, "Spelling Kickoff", "$totalWords words • $rightCount right", "✍️", NodeAction.SPELLING, done = rightCount >= 10),
+        JourneyNode(3, 1, "About Yourself", "Introduce your name & goals", "🙋", NodeAction.CALL, scId(0), wordsSpoken >= 200 && appState.minutesToday >= 20),
+        JourneyNode(4, 1, "Cafe & Orders", "Complete 1 lesson & chat", "🍽️", NodeAction.CHAT, scId(2), appState.completedLessons.isNotEmpty() && wordsSpoken >= 260),
+        JourneyNode(5, 1, "Fix Weak Words", "$wrongCount wrong words to revise", "🧠", NodeAction.SPELLING, done = rightCount >= 20),
+        JourneyNode(6, 1, "30-Min Talk Goal", "Sustained real conversation", "🌅", NodeAction.CALL, scId(0), appState.minutesToday >= 30 && wordsSpoken >= 350),
         // Chapter 2: Real-World Talk
-        JourneyNode(7, 2, "Meeting New People", "Start friendly conversations", "🤝", NodeAction.CHAT, scId(0), wordsSpoken >= 90),
-        JourneyNode(8, 2, "Shopping & Prices", "Ask rates & negotiate politely", "🛍️", NodeAction.CALL, scId(2), wordsSpoken >= 120),
-        JourneyNode(9, 2, "Daily Spelling Set", "Generate +10 fresh AI words", "🔤", NodeAction.SPELLING, done = rightCount >= 14),
-        JourneyNode(10, 2, "Asking Directions", "Navigate streets in English", "🗺️", NodeAction.CHAT, scId(3), wordsSpoken >= 150),
-        JourneyNode(11, 2, "Phone Etiquette", "Sound natural on phone calls", "📞", NodeAction.CALL, scId(0), wordsSpoken >= 180),
-        JourneyNode(12, 2, "Weather & Plans", "Talk about weekend plans", "⛅", NodeAction.CHAT, scId(0), wordsSpoken >= 210),
+        JourneyNode(7, 2, "Meeting New People", "Start friendly conversations", "🤝", NodeAction.CHAT, scId(0), wordsSpoken >= 450),
+        JourneyNode(8, 2, "Shopping & Prices", "Ask rates & negotiate politely", "🛍️", NodeAction.CALL, scId(2), wordsSpoken >= 550),
+        JourneyNode(9, 2, "Daily Spelling Set", "Generate +10 fresh AI words", "🔤", NodeAction.SPELLING, done = rightCount >= 30),
+        JourneyNode(10, 2, "Asking Directions", "Navigate streets in English", "🗺️", NodeAction.CHAT, scId(3), wordsSpoken >= 650),
+        JourneyNode(11, 2, "Phone Etiquette", "Sound natural on phone calls", "📞", NodeAction.CALL, scId(0), wordsSpoken >= 750),
+        JourneyNode(12, 2, "Weather & Plans", "Talk about weekend plans", "⛅", NodeAction.CHAT, scId(0), wordsSpoken >= 850),
         // Chapter 3: Work & Confidence
-        JourneyNode(13, 3, "Job Interview Prep", "Answer HR questions smoothly", "💼", NodeAction.CALL, scId(1), wordsSpoken >= 250),
-        JourneyNode(14, 3, "Office Spelling", "Master workplace vocabulary", "🏢", NodeAction.SPELLING, done = rightCount >= 22),
-        JourneyNode(15, 3, "Airport & Travel", "Check-in & immigration talk", "✈️", NodeAction.CALL, scId(3), wordsSpoken >= 300),
-        JourneyNode(16, 3, "Team Meetings", "Share ideas with confidence", "🗣️", NodeAction.CHAT, scId(1), wordsSpoken >= 350),
-        JourneyNode(17, 3, "Handling Complaints", "Stay calm & polite in English", "🎧", NodeAction.CALL, scId(2), wordsSpoken >= 400),
-        JourneyNode(18, 3, "Email Phrasing", "Chat & review formal sentences", "📧", NodeAction.CHAT, scId(1), wordsSpoken >= 450),
+        JourneyNode(13, 3, "Job Interview Prep", "Answer HR questions smoothly", "💼", NodeAction.CALL, scId(1), wordsSpoken >= 950),
+        JourneyNode(14, 3, "Office Spelling", "Master workplace vocabulary", "🏢", NodeAction.SPELLING, done = rightCount >= 40),
+        JourneyNode(15, 3, "Airport & Travel", "Check-in & immigration talk", "✈️", NodeAction.CALL, scId(3), wordsSpoken >= 1100),
+        JourneyNode(16, 3, "Team Meetings", "Share ideas with confidence", "🗣️", NodeAction.CHAT, scId(1), wordsSpoken >= 1250),
+        JourneyNode(17, 3, "Handling Complaints", "Stay calm & polite in English", "🎧", NodeAction.CALL, scId(2), wordsSpoken >= 1400),
+        JourneyNode(18, 3, "Email Phrasing", "Chat & review formal sentences", "📧", NodeAction.CHAT, scId(1), wordsSpoken >= 1550),
         // Chapter 4: Fluency Mastery
-        JourneyNode(19, 4, "Storytelling Call", "Describe your best memory", "📖", NodeAction.CALL, scId(0), wordsSpoken >= 520),
-        JourneyNode(20, 4, "Hard Words Drill", "Conquer tricky spellings", "🏆", NodeAction.SPELLING, done = rightCount >= 32),
-        JourneyNode(21, 4, "Express Opinions", "Agree & disagree naturally", "💡", NodeAction.CHAT, scId(1), wordsSpoken >= 600),
-        JourneyNode(22, 4, "Rapid Q&A Call", "Think fast in Indian English", "⚡", NodeAction.CALL, scId(0), wordsSpoken >= 700),
-        JourneyNode(23, 4, "AI Word Challenge", "Zero-mistake spelling streak", "🔥", NodeAction.SPELLING, done = rightCount >= 40),
-        JourneyNode(24, 4, "Fluency Finale", "Full free-talk voice session", "🎯", NodeAction.CALL, scId(3), wordsSpoken >= 850)
+        JourneyNode(19, 4, "Storytelling Call", "Describe your best memory", "📖", NodeAction.CALL, scId(0), wordsSpoken >= 1700),
+        JourneyNode(20, 4, "Hard Words Drill", "Conquer tricky spellings", "🏆", NodeAction.SPELLING, done = rightCount >= 50),
+        JourneyNode(21, 4, "Express Opinions", "Agree & disagree naturally", "💡", NodeAction.CHAT, scId(1), wordsSpoken >= 1900),
+        JourneyNode(22, 4, "Rapid Q&A Call", "Think fast in Indian English", "⚡", NodeAction.CALL, scId(0), wordsSpoken >= 2100),
+        JourneyNode(23, 4, "AI Word Challenge", "Zero-mistake spelling streak", "🔥", NodeAction.SPELLING, done = rightCount >= 60),
+        JourneyNode(24, 4, "Fluency Finale", "Full free-talk voice session", "🎯", NodeAction.CALL, scId(3), wordsSpoken >= 2400)
     )
     val activeIdx = nodes.indexOfFirst { !it.done }.let { if (it < 0) nodes.lastIndex else it }
 
@@ -338,7 +338,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(enabled = !isLocked) { launchNode(node) }
-                            .padding(vertical = 2.dp),
+                            .padding(horizontal = 24.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = if (isLeft) Arrangement.Start else Arrangement.End
                     ) {
@@ -402,15 +402,18 @@ fun HomeScreen(
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(32.dp)
+                                .height(30.dp)
                         ) {
-                            val startX = if (isLeft) 32.dp.toPx() else size.width - 32.dp.toPx()
-                            val endX = if (isLeft) size.width - 32.dp.toPx() else 32.dp.toPx()
+                            // Centered gentle snake curve (never slams into screen edges)
+                            val cx = size.width / 2f
+                            val swing = size.width * 0.24f
+                            val startX = if (isLeft) cx - swing else cx + swing
+                            val endX = if (isLeft) cx + swing else cx - swing
                             val path = Path().apply {
                                 moveTo(startX, 0f)
                                 cubicTo(
-                                    startX, size.height * 0.65f,
-                                    endX, size.height * 0.35f,
+                                    startX, size.height * 0.6f,
+                                    endX, size.height * 0.4f,
                                     endX, size.height
                                 )
                             }

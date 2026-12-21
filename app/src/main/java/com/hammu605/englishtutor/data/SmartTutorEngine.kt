@@ -285,6 +285,62 @@ object SmartTutorEngine {
         return if (!clean.isNullOrBlank()) clean to offlineFb else null
     }
 
+    /**
+     * Explains an English book page / screenshot photo using Gemini Vision.
+     */
+    suspend fun explainBookPhoto(
+        jpegBytes: ByteArray,
+        userQuestion: String,
+        settings: AppSettings
+    ): String {
+        if (settings.aiProvider != AiProvider.GEMINI || settings.apiKey.isBlank()) {
+            return "Camera Book Solver works with your Google Gemini API key. Please add your Gemini key in Settings → AI Chat API."
+        }
+        val b64 = android.util.Base64.encodeToString(jpegBytes, android.util.Base64.NO_WRAP)
+        val isPunjabi = settings.nativeLanguage.equals("Punjabi", ignoreCase = true)
+        val nativeHint = if (isPunjabi) "Punjabi (Gurmukhi ਪੰਜਾਬੀ)" else "Hindi (Devanagari हिंदी)"
+        val promptText = """
+            You are an expert Indian English teacher helping a ${settings.englishLevel} learner read this book/screen photo.
+            Learner's question: "${userQuestion.ifBlank { "Please read and explain what is written here simply." }}"
+            Give a clear, friendly explanation in Indian English plus brief meanings of hard words in $nativeHint (never Roman Hinglish).
+        """.trimIndent()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            var conn: java.net.HttpURLConnection? = null
+            try {
+                val model = settings.customAiModel.trim().ifBlank { "gemini-3.5-flash-lite" }
+                val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${settings.apiKey.trim()}")
+                conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 12000
+                    readTimeout = 20000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                val parts = org.json.JSONArray()
+                    .put(org.json.JSONObject().put("text", promptText))
+                    .put(org.json.JSONObject().put("inlineData", org.json.JSONObject().put("mimeType", "image/jpeg").put("data", b64)))
+                val body = org.json.JSONObject().put("contents", org.json.JSONArray().put(org.json.JSONObject().put("parts", parts)))
+                java.io.OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val resStr = conn.inputStream.bufferedReader().readText()
+                    val text = org.json.JSONObject(resStr)
+                        .optJSONArray("candidates")?.optJSONObject(0)
+                        ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)
+                        ?.optString("text").orEmpty()
+                    if (text.isNotBlank()) text.replace(Regex("[\"*#`]"), "").trim()
+                    else "I could not read text from this photo clearly. Try a closer, brighter shot."
+                } else {
+                    "Vision error (HTTP $code). Make sure your Gemini model supports images."
+                }
+            } catch (e: Exception) {
+                "Photo error: ${e.message ?: "Unable to analyze photo."}"
+            } finally {
+                try { conn?.disconnect() } catch (_: Exception) {}
+            }
+        }
+    }
+
     private suspend fun callStructuredChat(
         userText: String,
         scenario: SpeakingScenario,
@@ -294,28 +350,40 @@ object SmartTutorEngine {
         hindiMode: Boolean,
         recentHistory: List<ChatMessage>
     ): Pair<String, GrammarFeedback>? {
-        val hist = recentHistory.takeLast(8).joinToString("\n") {
-            if (it.isUser) "User: ${it.text.take(120)}" else "You: ${it.text.take(120)}"
+        val hist = recentHistory.takeLast(10).joinToString("\n") {
+            if (it.isUser) "User: ${it.text.take(150)}" else "You: ${it.text.take(150)}"
         }
+        val nativeScript = if (settings.nativeLanguage.equals("Punjabi", ignoreCase = true)) "Gurmukhi Punjabi (ਪੰਜਾਬੀ)" else "Devanagari Hindi (हिंदी)"
         val prompt = """
             Role: "${scenario.role}" (${scenario.title}). ${speakerName?.let { "Caller: $it." } ?: ""} ${genderInstruction(settings.tutorGender, callerGender)} ${scriptAndLevelRule(hindiMode, settings.englishLevel)}
-            React naturally and end with an engaging follow-up question. Never repeat earlier questions.
-            ${if (hist.isNotBlank()) "Recent:\n$hist\n" else ""}User said: "$userText"
-            Strict JSON only:
-            {"reply":"complete natural reply with a follow-up question","corrected":"corrected Indian English sentence","tip":"brief clear tip","hinglishHint":"short Devanagari Hindi tip (never Roman Hinglish)","score":88}
+            STRICT CONSISTENCY RULE: Stay 100% on the exact topic the user just spoke about in Recent. NEVER jump to a random unrelated question.
+            ${if (hist.isNotBlank()) "Recent conversation:\n$hist\n" else ""}User just said: "$userText"
+            Strict JSON only (no markdown):
+            {"reply":"direct on-topic reply with 1 natural follow-up question","corrected":"corrected Indian English sentence","tip":"brief clear tip","hinglishHint":"short $nativeScript tip (never Roman Hinglish)","score":88}
         """.trimIndent()
-        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 260, readTimeoutMs = 12000)
+        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 360, readTimeoutMs = 14000)
         if (raw.isNullOrBlank()) return null
+        val offlineFb = OfflineBrain.analyze(userText, settings.showHinglishHints)
         return try {
-            val obj = JSONObject(raw.substringAfter("{").substringBeforeLast("}").let { "{$it}" })
-            Humanizer.clean(obj.getString("reply"), settings.humanizerEnabled) to GrammarFeedback(
-                correctedText = obj.optString("corrected", userText),
-                tip = obj.optString("tip", "Keep going."),
-                hinglishHint = if (settings.showHinglishHints) obj.optString("hinglishHint", "") else "",
-                score = obj.optInt("score", 88).coerceIn(50, 100)
-            )
+            val cleaned = raw.replace("```json", "").replace("```", "").trim()
+            val start = cleaned.indexOf('{')
+            val end = cleaned.lastIndexOf('}')
+            if (start >= 0 && end > start) {
+                val obj = JSONObject(cleaned.substring(start, end + 1))
+                val replyText = obj.optString("reply").trim()
+                if (replyText.isNotBlank()) {
+                    return Humanizer.clean(replyText, settings.humanizerEnabled) to GrammarFeedback(
+                        correctedText = obj.optString("corrected", userText),
+                        tip = obj.optString("tip", "Keep going."),
+                        hinglishHint = if (settings.showHinglishHints) obj.optString("hinglishHint", "") else "",
+                        score = obj.optInt("score", 88).coerceIn(50, 100)
+                    )
+                }
+            }
+            // Never drop a valid AI reply to a random offline canned question!
+            Humanizer.clean(cleaned.replace(Regex("[\"*#`]"), ""), settings.humanizerEnabled) to offlineFb
         } catch (_: Exception) {
-            null
+            Humanizer.clean(raw.replace(Regex("[\"*#`{}]"), "").trim(), settings.humanizerEnabled) to offlineFb
         }
     }
 
