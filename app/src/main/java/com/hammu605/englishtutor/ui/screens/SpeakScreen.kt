@@ -146,24 +146,6 @@ fun SpeakScreen(
     var translationsByMsgId by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
     var translatingMsgId by remember { mutableStateOf<Long?>(null) }
     val nativeLangLabel = if (appState.settings.nativeLanguage.equals("Punjabi", ignoreCase = true)) "ਪੰਜਾਬੀ" else "हिंदी"
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (bitmap != null) {
-            val stream = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, stream)
-            val bytes = stream.toByteArray()
-            val q = inputText.trim().ifBlank { "Please read and explain this page simply." }
-            inputText = ""
-            messages.add(ChatMessage(id = System.currentTimeMillis(), isUser = true, text = "📷 $q"))
-            isThinking = true
-            scope.launch {
-                val explanation = SmartTutorEngine.explainBookPhoto(bytes, q, appState.settings)
-                messages.add(ChatMessage(id = System.currentTimeMillis() + 1, isUser = false, text = explanation))
-                appState.persistChatMessages(selectedScenario.id, messages)
-                isThinking = false
-                speechHelper.speak(explanation, appState.settings)
-            }
-        }
-    }
     var activeSpeakerName by remember {
         mutableStateOf(
             appState.voiceProfiles.firstOrNull { it.isPrimary }?.name
@@ -188,6 +170,24 @@ fun SpeakScreen(
         appState.getChatMessages(selectedScenario)
     }
     val listState = rememberLazyListState()
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) {
+            val stream = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, stream)
+            val bytes = stream.toByteArray()
+            val q = inputText.trim().ifBlank { "Please read and explain this page simply." }
+            inputText = ""
+            messages.add(ChatMessage(id = System.currentTimeMillis(), isUser = true, text = "📷 $q"))
+            isThinking = true
+            scope.launch {
+                val explanation = SmartTutorEngine.explainBookPhoto(bytes, q, appState.settings)
+                messages.add(ChatMessage(id = System.currentTimeMillis() + 1, isUser = false, text = explanation))
+                appState.persistChatMessages(selectedScenario.id, messages)
+                isThinking = false
+                speechHelper.speak(explanation, appState.settings)
+            }
+        }
+    }
 
     // Live call timer & default earpiece routing on call start
     LaunchedEffect(isCallMode) {
