@@ -52,34 +52,35 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.12.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.13.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.12.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.13.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.12
-          path: English-Tutor-v2.2.0-test.12.apk
+          name: English-Tutor-v2.2.0-test.13
+          path: English-Tutor-v2.2.0-test.13.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.12
+      - name: Create GitHub Prerelease v2.2.0-test.13
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.12
-          name: "English Tutor v2.2.0-test.12 (testing)"
+          tag_name: v2.2.0-test.13
+          name: "English Tutor v2.2.0-test.13 (testing)"
           body: |
-            **Testing branch (`v2.2.0-test.12`)** — same permanent signing key, updates directly over `v2.2.0-test.11` (`main` untouched).
+            **Testing branch (`v2.2.0-test.13`)** — same permanent signing key, updates directly over `v2.2.0-test.12` (`main` untouched).
 
             ### What's New
-            - **Fixed Chat Header & Chip Jitter (`SpeakScreen`):** Single-line header (no more wrapped `"Daily Small / Talk"`) and fixed-height `44.dp` suggestion chips so nothing jumps up/down.
-            - **100% On-Topic AI Consistency (`SmartTutorEngine`):** Never drops a real AI response for a random offline canned question!
-            - **Camera Book-Doubt Solver (`SpeakScreen`):** Tap the Camera icon in Chat to snap any English book page or screen and get an instant explanation via Gemini Vision.
-            - **AntiGem-Style Fast Earpiece Barge-In (`BargeInMonitor`):** Smaller `40ms` frames, `180ms` startup, and `0.042f` earpiece threshold so interrupting mid-sentence works smoothly.
-            - **Spelling Keyboard UX (`SpellingScreen`):** `CHECK ANSWER` and `Next` are now pinned right above the keyboard via `imePadding()` + `ImeAction.Done`.
-            - **Centered Snake Path Home Screen (`HomeScreen`):** Tighter centered curved path with realistic mastery/30-min speaking goals.
-            - **10-Question AI Quiz Generator (`AiQuizGenerator` + `CoursesScreen`):** Generate endless fresh 10-question English tests on any chapter with explanations & live score.
-          files: English-Tutor-v2.2.0-test.12.apk
+            - **AI Name & Gender Verification (`VoiceAutoLearner` + `SmartTutorEngine`):** Fixed `"I am Harman and I am male"` → saves cleanly as **`Harman` • `Male`** (never `"Harman And"`!). Added fast AI identity verification for any phrasing.
+            - **Saved Sample Details (Duration & Transcript):** Every saved voice sample now displays **duration in seconds (`3.4s`) + exact spoken sentence** inside Voice Profiles, alongside playable `.wav` clips.
+            - **Gallery Screenshot / Photo Picker (`SpeakScreen`):** Added Gallery picker right next to Camera so you can pick any phone screenshot or book photo to explain via Gemini Vision.
+            - **Faster Low-Latency Mic & Earpiece Barge-In:**
+              - Reused `SpeechRecognizer` (no more destroy/recreate delay & repeated chime!).
+              - Cut post-speech wait from `2.2s` → **`1.15s`** (saves over 1 second every turn!).
+              - Lowered earpiece barge-in threshold to `0.024f` (`80ms`) with automatic `VOICE_RECOGNITION` fallback for phones that mute `VOICE_COMMUNICATION` during playback.
+              - Added **Tap Orb to Interrupt** during calls.
+          files: English-Tutor-v2.2.0-test.13.apk
           draft: false
           prerelease: true

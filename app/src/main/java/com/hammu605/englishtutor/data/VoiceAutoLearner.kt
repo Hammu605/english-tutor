@@ -112,7 +112,10 @@ object VoiceAutoLearner {
         "why", "when", "where", "who", "haan", "nahi", "theek", "thik", "accha", "acha", "mera", "main",
         "kaise", "kaisi", "kya", "haal", "chal", "batao", "suno", "bhai", "yaar", "dost",
         "morning", "evening", "night", "namaste", "sat", "sri", "akal", "ho", "hain", "hoon",
-        "male", "female", "boy", "girl", "man", "woman", "ladka", "ladki", "purush", "mahila", "munda", "kudi"
+        "male", "female", "boy", "girl", "man", "woman", "ladka", "ladki", "purush", "mahila", "munda", "kudi",
+        "and", "or", "but", "aur", "with", "from", "this", "that", "calling", "speaking",
+        "actually", "really", "too", "also", "name", "is", "am", "are", "my", "me", "im", "i",
+        "और", "ਤੇ", "ਅਤੇ", "मैं", "मेरा", "ਹਾਂ", "ਮੈਂ", "ਮੇਰਾ", "speaking", "ji", "sir", "maam", "bro"
     )
 
     fun tutorAskedForName(tutorMessage: String): Boolean {
@@ -155,8 +158,13 @@ object VoiceAutoLearner {
             val first = match.groupValues.getOrNull(1)?.trim().orEmpty()
             if (first.length >= 2 && first.lowercase() !in stopWords) {
                 val second = match.groupValues.getOrNull(2)?.trim().orEmpty()
-                val keepSecond = second.length >= 2 && second.lowercase() !in stopWords &&
-                    second.lowercase() !in setOf("hai", "hoon", "hun", "hu", "here", "speaking", "sir", "ji", "bro")
+                val secondLower = second.lowercase()
+                val keepSecond = second.length >= 2 &&
+                    secondLower !in stopWords &&
+                    secondLower !in setOf(
+                        "hai", "hoon", "hun", "hu", "here", "speaking", "sir", "ji", "bro",
+                        "and", "or", "but", "aur", "from", "with", "to", "in", "at", "for", "of"
+                    )
                 val raw = if (keepSecond) "$first $second" else first
                 return formatName(raw)
             }

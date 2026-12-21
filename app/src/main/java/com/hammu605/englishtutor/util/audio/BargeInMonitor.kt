@@ -53,33 +53,45 @@ class BargeInMonitor(private val scope: CoroutineScope) {
             var ns: NoiseSuppressor? = null
             var agc: AutomaticGainControl? = null
             try {
-                recorder = AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                    sampleRate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    maxOf(minBuf * 2, chunkSamples * 4)
-                )
-                if (recorder.state != AudioRecord.STATE_INITIALIZED) return@launch
+                fun openRecorder(source: Int): AudioRecord? {
+                    val r = AudioRecord(
+                        source,
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        maxOf(minBuf * 2, chunkSamples * 4)
+                    )
+                    return if (r.state == AudioRecord.STATE_INITIALIZED) r else {
+                        try { r.release() } catch (_: Exception) {}
+                        null
+                    }
+                }
+                recorder = openRecorder(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                    ?: openRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                    ?: openRecorder(MediaRecorder.AudioSource.MIC)
+                if (recorder == null) return@launch
 
                 if (AcousticEchoCanceler.isAvailable()) {
-                    aec = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true }
+                    aec = AcousticEchoCanceler.create(recorder!!.audioSessionId)?.apply { enabled = true }
                 }
                 if (NoiseSuppressor.isAvailable()) {
-                    ns = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+                    ns = NoiseSuppressor.create(recorder!!.audioSessionId)?.apply { enabled = true }
                 }
                 if (AutomaticGainControl.isAvailable()) {
-                    agc = AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = true }
+                    agc = AutomaticGainControl.create(recorder!!.audioSessionId)?.apply { enabled = true }
                 }
 
-                recorder.startRecording()
+                recorder!!.startRecording()
                 val buf = ShortArray(chunkSamples)
-                val threshold = if (earpieceMode) 0.042f else 0.125f
+                // Sensitive earpiece threshold so soft speech interrupts the tutor immediately
+                val threshold = if (earpieceMode) 0.024f else 0.095f
                 var hotFrames = 0
-                var prevRms = 0.01f
+                var zeroFrames = 0
+                var prevRms = 0.008f
+                var switchedToFallback = false
 
                 while (isActive && isSpeaking()) {
-                    val read = recorder.read(buf, 0, chunkSamples)
+                    val read = recorder!!.read(buf, 0, chunkSamples)
                     if (read <= 0) continue
                     var sq = 0.0
                     var peakAbs = 0
@@ -90,17 +102,33 @@ class BargeInMonitor(private val scope: CoroutineScope) {
                         sq += s.toDouble() * s.toDouble()
                     }
                     val rms = (sqrt(sq / read) / 32768.0).toFloat()
-                    val crestFactor = (peakAbs / 32768.0f) / rms.coerceAtLeast(0.005f)
-                    onRms((rms / 0.15f).coerceIn(0f, 1f))
 
-                    // Ignore only extreme sharp knocks/clatters so normal human earpiece voice interrupts easily
-                    val isSharpKnock = crestFactor > 7.5f || (rms > prevRms * 7.5f && hotFrames == 0)
+                    // Some phones mute VOICE_COMMUNICATION during playback -> fallback to VOICE_RECOGNITION
+                    if (rms < 0.0005f) {
+                        zeroFrames++
+                        if (zeroFrames >= 12 && !switchedToFallback) {
+                            switchedToFallback = true
+                            try { recorder?.stop(); recorder?.release() } catch (_: Exception) {}
+                            recorder = openRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                                ?: openRecorder(MediaRecorder.AudioSource.MIC)
+                            recorder?.startRecording()
+                            zeroFrames = 0
+                            continue
+                        }
+                    } else {
+                        zeroFrames = 0
+                    }
+
+                    val crestFactor = (peakAbs / 32768.0f) / rms.coerceAtLeast(0.003f)
+                    onRms((rms / 0.12f).coerceIn(0f, 1f))
+
+                    val isSharpKnock = crestFactor > 8.5f && hotFrames == 0
                     prevRms = rms * 0.65f + prevRms * 0.35f
 
                     if (rms > threshold && !isSharpKnock) {
                         hotFrames++
-                        // ~120ms of sustained speech triggers instant AntiGem-style interruption
-                        if (hotFrames >= 3) {
+                        // 2 frames (~80ms) of sustained speech stops TTS instantly!
+                        if (hotFrames >= 2) {
                             withContext(Dispatchers.Main) {
                                 if (isSpeaking()) onInterrupt()
                             }

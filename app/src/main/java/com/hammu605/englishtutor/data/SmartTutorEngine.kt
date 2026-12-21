@@ -286,6 +286,36 @@ object SmartTutorEngine {
     }
 
     /**
+     * Uses the user's configured AI to accurately extract a speaker's clean name and gender
+     * from any natural sentence (e.g. "I am Harman and I am male" -> ("Harman", "male")).
+     */
+    suspend fun extractIdentityWithAI(
+        userText: String,
+        settings: AppSettings
+    ): Pair<String?, String?> {
+        if (settings.aiProvider == AiProvider.OFFLINE || settings.apiKey.isBlank()) return null to null
+        val prompt = """
+            Extract the speaker's first/full name and gender from this message: "$userText"
+            Rules:
+            - Remove filler words like "and", "I am", "male", "female", "speaking", "ji".
+            - If no real person name is present, return empty string "".
+            - Gender must be "male", "female", or "".
+            Return STRICT JSON only: {"name":"","gender":""}
+        """.trimIndent()
+        val (raw, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 64, readTimeoutMs = 7000)
+        if (raw.isNullOrBlank()) return null to null
+        return try {
+            val cleaned = raw.replace("```json", "").replace("```", "").trim()
+            val obj = JSONObject(cleaned.substring(cleaned.indexOf('{'), cleaned.lastIndexOf('}') + 1))
+            val n = obj.optString("name").trim().takeIf { it.length in 2..28 }
+            val g = obj.optString("gender").trim().lowercase().takeIf { it == "male" || it == "female" }
+            n to g
+        } catch (_: Exception) {
+            null to null
+        }
+    }
+
+    /**
      * Explains an English book page / screenshot photo using Gemini Vision.
      */
     suspend fun explainBookPhoto(

@@ -3,6 +3,8 @@ package com.hammu605.englishtutor.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.ui.platform.LocalContext
 import java.io.ByteArrayOutputStream
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
@@ -170,21 +172,41 @@ fun SpeakScreen(
         appState.getChatMessages(selectedScenario)
     }
     val listState = rememberLazyListState()
+    val context = LocalContext.current
+
+    fun sendPhotoBytes(bytes: ByteArray, label: String) {
+        val q = inputText.trim().ifBlank { "Please read and explain this page/screenshot simply." }
+        inputText = ""
+        messages.add(ChatMessage(id = System.currentTimeMillis(), isUser = true, text = "$label $q"))
+        isThinking = true
+        scope.launch {
+            val explanation = SmartTutorEngine.explainBookPhoto(bytes, q, appState.settings)
+            messages.add(ChatMessage(id = System.currentTimeMillis() + 1, isUser = false, text = explanation))
+            appState.persistChatMessages(selectedScenario.id, messages)
+            isThinking = false
+            speechHelper.speak(explanation, appState.settings)
+        }
+    }
+
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null) {
             val stream = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.JPEG, 82, stream)
-            val bytes = stream.toByteArray()
-            val q = inputText.trim().ifBlank { "Please read and explain this page simply." }
-            inputText = ""
-            messages.add(ChatMessage(id = System.currentTimeMillis(), isUser = true, text = "📷 $q"))
-            isThinking = true
-            scope.launch {
-                val explanation = SmartTutorEngine.explainBookPhoto(bytes, q, appState.settings)
-                messages.add(ChatMessage(id = System.currentTimeMillis() + 1, isUser = false, text = explanation))
-                appState.persistChatMessages(selectedScenario.id, messages)
-                isThinking = false
-                speechHelper.speak(explanation, appState.settings)
+            sendPhotoBytes(stream.toByteArray(), "📷")
+        }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    sendPhotoBytes(bytes, "🖼️")
+                } else {
+                    onNotify("Could not read selected image.")
+                }
+            } catch (e: Exception) {
+                onNotify("Image error: ${e.message}")
             }
         }
     }
@@ -357,9 +379,10 @@ fun SpeakScreen(
             if (appState.settings.autoLearnVoices && lastTurnRms.isNotEmpty()) {
                 val sig = VoiceAutoLearner.extractTurnSignature(lastTurnRms, lastTurnDurationMs, wordCount)
                 val speechGender = VoiceAutoLearner.inferGenderFromSpeech(text)
+                val durSnapshot = lastTurnDurationMs
                 lastTurnRms = emptyList()
                 if (sig != null) {
-                    when (val match = appState.recordAutoVoiceSample(sig, speechGender)) {
+                    when (val match = appState.recordAutoVoiceSample(sig, speechGender, transcript = text, durationMs = durSnapshot)) {
                         is VoiceAutoLearner.TurnMatch.Known -> {
                             activeProfileId = match.profile.id
                             activeProfileAutoNamed = match.profile.isAutoNamed
@@ -381,24 +404,38 @@ fun SpeakScreen(
                 }
             }
 
-            // 2. Rename profile whenever user states their name and/or gender (even a short reply after tutor asked!)
+            // 2. Rename profile whenever user states their name and/or gender (AI-verified for zero errors!)
             val allowBareName = (pendingUnknownProfileId != null) || tutorAskedName
             val detectedName = VoiceAutoLearner.extractNameFromSpeech(text, allowBareReply = allowBareName)
             val speechGender = VoiceAutoLearner.inferGenderFromSpeech(text)
             val targetId = pendingUnknownProfileId ?: if (activeProfileAutoNamed) activeProfileId else null
-            if (targetId != null && (detectedName != null || speechGender != null)) {
+            val looksLikeIntro = targetId != null && (detectedName != null || speechGender != null || allowBareName ||
+                text.lowercase().contains("my name") || text.lowercase().contains("i am") || text.lowercase().contains("i'm"))
+            if (targetId != null && detectedName != null) {
+                appState.renameVoiceProfile(targetId, detectedName, speechGender)
+                activeSpeakerName = detectedName
+                if (speechGender != null) activeCallerGender = speechGender
+                pendingUnknownProfileId = null
+                askUnknownNow = false
+                onNotify("Saved voice: $detectedName (${speechGender ?: activeCallerGender})")
+            } else if (targetId != null && speechGender != null) {
                 val curProfile = appState.voiceProfiles.firstOrNull { it.id == targetId }
-                val finalName = detectedName ?: curProfile?.name ?: "Speaker"
-                if (detectedName != null) {
-                    appState.renameVoiceProfile(targetId, finalName, speechGender)
-                    activeSpeakerName = finalName
-                    if (speechGender != null) activeCallerGender = speechGender
-                    pendingUnknownProfileId = null
-                    askUnknownNow = false
-                    onNotify("Saved voice: $finalName (${speechGender ?: activeCallerGender})")
-                } else if (speechGender != null && curProfile != null && curProfile.gender != speechGender) {
+                if (curProfile != null && curProfile.gender != speechGender) {
                     appState.renameVoiceProfile(targetId, curProfile.name, speechGender)
                     activeCallerGender = speechGender
+                }
+            }
+            if (looksLikeIntro && targetId != null) {
+                val refineId = targetId
+                scope.launch {
+                    val (aiName, aiGender) = SmartTutorEngine.extractIdentityWithAI(text, appState.settings)
+                    if (!aiName.isNullOrBlank()) {
+                        appState.renameVoiceProfile(refineId, aiName, aiGender ?: speechGender)
+                        activeSpeakerName = aiName
+                        if (aiGender != null) activeCallerGender = aiGender
+                        pendingUnknownProfileId = null
+                        onNotify("AI verified: $aiName (${aiGender ?: activeCallerGender})")
+                    }
                 }
             }
 
@@ -632,13 +669,25 @@ fun SpeakScreen(
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LivingVoiceOrb(
-                        isListening = isListening && !isMuted,
-                        isSpeaking = isSpeaking,
-                        isThinking = isThinking,
-                        rmsLevel = rmsLevel,
-                        size = 240.dp
-                    )
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier.clickable {
+                            if (isSpeaking) {
+                                speechHelper.stopSpeaking()
+                                wasInterrupted = true
+                                startMicListen()
+                            } else if (!isListening && !isThinking) {
+                                startMicListen()
+                            }
+                        }
+                    ) {
+                        LivingVoiceOrb(
+                            isListening = isListening && !isMuted,
+                            isSpeaking = isSpeaking,
+                            isThinking = isThinking,
+                            rmsLevel = rmsLevel,
+                            size = 240.dp
+                        )
+                    }
                     androidx.compose.foundation.layout.Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -892,12 +941,20 @@ fun SpeakScreen(
                     )
                 )
                 IconButton(
-                    onClick = { cameraLauncher.launch(null) },
+                    onClick = { galleryLauncher.launch("image/*") },
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(38.dp)
                         .background(CardElevated, CircleShape)
                 ) {
-                    Icon(Icons.Default.PhotoCamera, contentDescription = "Scan book photo", tint = AmberAccent, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.PhotoLibrary, contentDescription = "Pick screenshot or photo", tint = PurplePrimary, modifier = Modifier.size(18.dp))
+                }
+                IconButton(
+                    onClick = { cameraLauncher.launch(null) },
+                    modifier = Modifier
+                        .size(38.dp)
+                        .background(CardElevated, CircleShape)
+                ) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = "Scan book photo", tint = AmberAccent, modifier = Modifier.size(18.dp))
                 }
                 IconButton(
                     onClick = { toggleMic() },

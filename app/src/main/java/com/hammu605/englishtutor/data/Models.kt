@@ -133,6 +133,13 @@ data class FishVoicePreset(
     val title: String
 )
 
+data class SavedSampleMeta(
+    val durationSec: Float,
+    val transcript: String,
+    val clipPath: String = "",
+    val recordedAt: Long = System.currentTimeMillis()
+)
+
 data class VoiceProfile(
     val id: String,
     val name: String,
@@ -141,7 +148,8 @@ data class VoiceProfile(
     val gender: String = "male", // "male" or "female"
     val isPrimary: Boolean = false,
     val isAutoNamed: Boolean = false,
-    val clipPaths: List<String> = emptyList()
+    val clipPaths: List<String> = emptyList(),
+    val sampleMeta: List<SavedSampleMeta> = emptyList()
 )
 
 data class AppSettings(

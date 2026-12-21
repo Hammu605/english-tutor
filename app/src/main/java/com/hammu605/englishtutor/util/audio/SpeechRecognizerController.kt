@@ -27,13 +27,24 @@ class SpeechRecognizerController(private val context: Context) {
         try {
             audioManager.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_MUTE, 0)
             audioManager.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0)
+            audioManager.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_MUTE, 0)
             mainHandler.postDelayed({
                 try {
                     audioManager.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_UNMUTE, 0)
                     audioManager.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0)
+                    audioManager.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_UNMUTE, 0)
                 } catch (_: Exception) {}
-            }, 350L)
+            }, 480L)
         } catch (_: Exception) {}
+    }
+
+    private fun ensureRecognizer(): SpeechRecognizer {
+        val existing = recognizer
+        if (existing != null) {
+            try { existing.cancel() } catch (_: Exception) {}
+            return existing
+        }
+        return SpeechRecognizer.createSpeechRecognizer(context).also { recognizer = it }
     }
 
     fun start(
@@ -52,10 +63,8 @@ class SpeechRecognizerController(private val context: Context) {
         }
         try {
             lastPartialCaptured = ""
-            recognizer?.cancel()
-            recognizer?.destroy()
-            recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-            recognizer?.setRecognitionListener(object : RecognitionListener {
+            val rec = ensureRecognizer()
+            rec.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     onListeningChanged(true)
                     onPartial("")
@@ -146,12 +155,12 @@ class SpeechRecognizerController(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1700L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1150L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 850L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 600L)
             }
             if (suppressBeep) suppressStartBeepTemporarily()
-            recognizer?.startListening(intent)
+            rec.startListening(intent)
         } catch (e: Exception) {
             onListeningChanged(false)
             onError(e.message ?: "Unable to start microphone.")

@@ -207,6 +207,21 @@ class AppState(context: Context) {
                 val feats = List(fArr.length()) { idx -> fArr.getDouble(idx).toFloat() }
                 val cArr = obj.optJSONArray("clipPaths")
                 val clips = if (cArr != null) List(cArr.length()) { idx -> cArr.optString(idx) }.filter { it.isNotBlank() } else emptyList()
+                val mArr = obj.optJSONArray("sampleMeta")
+                val metas = mutableListOf<SavedSampleMeta>()
+                if (mArr != null) {
+                    for (j in 0 until mArr.length()) {
+                        val mo = mArr.optJSONObject(j) ?: continue
+                        metas.add(
+                            SavedSampleMeta(
+                                durationSec = mo.optDouble("durationSec", 0.0).toFloat(),
+                                transcript = mo.optString("transcript", ""),
+                                clipPath = mo.optString("clipPath", ""),
+                                recordedAt = mo.optLong("recordedAt", System.currentTimeMillis())
+                            )
+                        )
+                    }
+                }
                 list.add(
                     VoiceProfile(
                         id = obj.getString("id"),
@@ -216,7 +231,8 @@ class AppState(context: Context) {
                         gender = obj.optString("gender", "male"),
                         isPrimary = obj.optBoolean("isPrimary", i == 0),
                         isAutoNamed = obj.optBoolean("isAutoNamed", false),
-                        clipPaths = clips
+                        clipPaths = clips,
+                        sampleMeta = metas
                     )
                 )
             }
@@ -238,6 +254,17 @@ class AppState(context: Context) {
                 .put("isAutoNamed", vp.isAutoNamed)
                 .put("features", JSONArray().apply { vp.features.forEach { put(it.toDouble()) } })
                 .put("clipPaths", JSONArray().apply { vp.clipPaths.forEach { put(it) } })
+                .put("sampleMeta", JSONArray().apply {
+                    vp.sampleMeta.forEach { sm ->
+                        put(
+                            JSONObject()
+                                .put("durationSec", sm.durationSec.toDouble())
+                                .put("transcript", sm.transcript)
+                                .put("clipPath", sm.clipPath)
+                                .put("recordedAt", sm.recordedAt)
+                        )
+                    }
+                })
             arr.put(obj)
         }
         prefs.edit().putString("voice_profiles_json", arr.toString()).apply()
@@ -264,12 +291,18 @@ class AppState(context: Context) {
         persistVoiceProfiles()
     }
 
-    fun attachClipToProfile(id: String, clipPath: String) {
+    fun attachClipToProfile(
+        id: String,
+        clipPath: String,
+        durationSec: Float = 2.2f,
+        transcript: String = "Manual voice clip"
+    ) {
         val idx = voiceProfiles.indexOfFirst { it.id == id }
         if (idx >= 0) {
             val cur = voiceProfiles[idx]
             val updated = (cur.clipPaths + clipPath).distinct().takeLast(7)
-            voiceProfiles[idx] = cur.copy(clipPaths = updated)
+            val newMeta = (cur.sampleMeta + SavedSampleMeta(durationSec, transcript, clipPath)).takeLast(14)
+            voiceProfiles[idx] = cur.copy(clipPaths = updated, sampleMeta = newMeta)
             persistVoiceProfiles()
         }
     }
@@ -279,7 +312,10 @@ class AppState(context: Context) {
         val idx = voiceProfiles.indexOfFirst { it.id == id }
         if (idx >= 0) {
             val cur = voiceProfiles[idx]
-            voiceProfiles[idx] = cur.copy(clipPaths = cur.clipPaths.filter { it != clipPath })
+            voiceProfiles[idx] = cur.copy(
+                clipPaths = cur.clipPaths.filter { it != clipPath },
+                sampleMeta = cur.sampleMeta.filter { it.clipPath != clipPath }
+            )
             persistVoiceProfiles()
         }
     }
@@ -311,9 +347,17 @@ class AppState(context: Context) {
     fun recordAutoVoiceSample(
         features: List<Float>,
         detectedGender: String? = null,
-        threshold: Float = 0.87f
+        threshold: Float = 0.87f,
+        transcript: String = "",
+        durationMs: Long = 0L
     ): VoiceAutoLearner.TurnMatch {
         if (features.isEmpty()) return VoiceAutoLearner.TurnMatch.Skipped
+        val metaEntry = if (transcript.isNotBlank() || durationMs > 0L) {
+            SavedSampleMeta(
+                durationSec = (durationMs / 1000f).coerceAtLeast(0.1f),
+                transcript = transcript.take(90)
+            )
+        } else null
         if (voiceProfiles.isEmpty()) {
             val created = VoiceProfile(
                 id = "vp_${System.currentTimeMillis()}",
@@ -322,7 +366,8 @@ class AppState(context: Context) {
                 features = features,
                 gender = detectedGender ?: "male",
                 isPrimary = true,
-                isAutoNamed = true
+                isAutoNamed = true,
+                sampleMeta = listOfNotNull(metaEntry)
             )
             voiceProfiles.add(created)
             persistVoiceProfiles()
@@ -348,7 +393,10 @@ class AppState(context: Context) {
             if (detectedGender != null && cur.isAutoNamed && cur.gender != detectedGender) {
                 merged = merged.copy(gender = detectedGender)
             }
-            val updated = merged.sampleCount != cur.sampleCount || merged.gender != cur.gender
+            if (metaEntry != null) {
+                merged = merged.copy(sampleMeta = (cur.sampleMeta + metaEntry).takeLast(7))
+            }
+            val updated = merged.sampleCount != cur.sampleCount || merged.gender != cur.gender || metaEntry != null
             if (updated) {
                 voiceProfiles[bestIdx] = merged
                 persistVoiceProfiles()
@@ -363,7 +411,8 @@ class AppState(context: Context) {
                 features = features,
                 gender = detectedGender ?: "male",
                 isPrimary = false,
-                isAutoNamed = true
+                isAutoNamed = true,
+                sampleMeta = listOfNotNull(metaEntry)
             )
             voiceProfiles.add(created)
             persistVoiceProfiles()

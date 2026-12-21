@@ -323,7 +323,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Tune,
                             tint = TextSecondary,
                             title = "General",
-                            subtitle = "${if (nativeLanguage == "Punjabi") "ਪੰਜਾਬੀ" else "हिंदी"} → EN • $englishLevel • v2.2.0-test.12"
+                            subtitle = "${if (nativeLanguage == "Punjabi") "ਪੰਜਾਬੀ" else "हिंदी"} → EN • $englishLevel • v2.2.0-test.13"
                         ) { page = SettingsPage.GENERAL }
                     }
                 }
@@ -820,8 +820,46 @@ fun SettingsScreen(
                                     }
                                 }
 
-                                // Saved playable audio clips list
-                                if (vp.clipPaths.isNotEmpty()) {
+                                // Detailed sample log: shows duration in seconds + what was spoken!
+                                if (vp.sampleMeta.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("Saved Samples (Duration & Speech):", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                        vp.sampleMeta.forEachIndexed { idx, sm ->
+                                            Surface(
+                                                color = CardElevated.copy(alpha = 0.7f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    if (sm.clipPath.isNotBlank()) {
+                                                        val isPlay = playingClipPath == sm.clipPath
+                                                        IconButton(
+                                                            onClick = { togglePlayClip(sm.clipPath) },
+                                                            modifier = Modifier.size(26.dp)
+                                                        ) {
+                                                            Icon(
+                                                                if (isPlay) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                                                contentDescription = "Play",
+                                                                tint = if (isPlay) MintAccent else PurplePrimary,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        "${idx + 1}. ${"%.1f".format(sm.durationSec)}s • ${sm.transcript.ifBlank { "Voice clip" }}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextPrimary,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if (vp.clipPaths.isNotEmpty()) {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(vp.clipPaths.withIndex().toList(), key = { it.value }) { (idx, path) ->
                                             val isPlaying = playingClipPath == path
@@ -1039,7 +1077,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("English Tutor v2.2.0-test.12", style = MaterialTheme.typography.titleMedium)
+                                Text("English Tutor v2.2.0-test.13", style = MaterialTheme.typography.titleMedium)
                                 Text("Same-key signing active — future updates install directly over this app.", style = MaterialTheme.typography.bodyMedium)
                                 Spacer(Modifier.height(4.dp))
                                 TextButton(onClick = {
