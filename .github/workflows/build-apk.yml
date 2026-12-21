@@ -52,32 +52,29 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.7.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.8.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.7.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.8.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.7
-          path: English-Tutor-v2.2.0-test.7.apk
+          name: English-Tutor-v2.2.0-test.8
+          path: English-Tutor-v2.2.0-test.8.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.7
+      - name: Create GitHub Prerelease v2.2.0-test.8
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.7
-          name: "English Tutor v2.2.0-test.7 (testing)"
+          tag_name: v2.2.0-test.8
+          name: "English Tutor v2.2.0-test.8 (testing)"
           body: |
-            **Testing branch (`v2.2.0-test.7`)** — same permanent signing key, updates directly over `v2.2.0-test.6` (`main` untouched).
+            **Testing branch (`v2.2.0-test.8`)** — same permanent signing key, updates directly over `v2.2.0-test.7` (`main` untouched).
 
             ### What's New
-            - **Ultra-Clean Home Screen:** Only **Call**, **Chat**, and **Spelling Practice** — all extra clutter removed.
-            - **New Spelling Practice Tab (replaced Dictate):**
-              - Listen to tricky English words (40 built-in words with Hindi meanings, hints & example sentences).
-              - **Type OR speak** the spelling using the mic button.
-              - **Persistent Right / Wrong Lists (`SpellingStore.kt`):** Saved directly on your phone with attempt counts, delete buttons, and a **Revise Wrong** mode that moves mastered words into the Right list.
-          files: English-Tutor-v2.2.0-test.7.apk
+            - **Guided Learning Journey Home Screen:** Winding dashed curved path with alternating completed/active/locked nodes, real Level/XP/Streak progress bar, `CHAPTER 1` banner, and 1-tap `Call` / `Chat` / `Spelling` quick pills.
+            - **Unlimited AI Spelling Word Generator (`SpellingWordGenerator.kt`):** Pick a topic (`Daily English`, `Office`, `Travel`, `College`, `Hard Words`) and tap **`Generate +10 AI Words`** to grow your saved spelling bank endlessly using your Gemini/OpenAI/Groq API key!
+          files: English-Tutor-v2.2.0-test.8.apk
           draft: false
           prerelease: true

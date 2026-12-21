@@ -59,6 +59,29 @@ class AppState(context: Context) {
     val spellingRecords = mutableStateListOf<SpellingRecord>().apply {
         addAll(spellingStore.loadRecords())
     }
+    val customSpellingWords = mutableStateListOf<SpellingWord>().apply {
+        addAll(spellingStore.loadCustomWords())
+    }
+
+    fun allSpellingWords(): List<SpellingWord> {
+        val seen = HashSet<String>()
+        return (customSpellingWords + SpellingStore.wordBank).filter {
+            seen.add(it.word.lowercase())
+        }
+    }
+
+    fun addGeneratedSpellingWords(newWords: List<SpellingWord>): Int {
+        val existing = allSpellingWords().map { it.word.lowercase() }.toMutableSet()
+        var added = 0
+        newWords.forEach { w ->
+            if (existing.add(w.word.lowercase())) {
+                customSpellingWords.add(0, w)
+                added++
+            }
+        }
+        if (added > 0) spellingStore.saveCustomWords(customSpellingWords)
+        return added
+    }
 
     fun recordSpellingResult(word: String, userAttempt: String, isCorrect: Boolean) {
         val cleanWord = word.trim()

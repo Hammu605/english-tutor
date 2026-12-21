@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
@@ -30,6 +32,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +49,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.hammu605.englishtutor.data.ai.SpellingWordGenerator
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -76,29 +83,56 @@ fun SpellingScreen(
     onRequestMicPermission: () -> Boolean,
     onNotify: (String) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
     var currentIndex by remember { mutableIntStateOf(0) }
     var userInput by remember { mutableStateOf("") }
     var showHint by remember { mutableStateOf(false) }
     var lastResult by remember { mutableStateOf<Pair<Boolean, SpellingWord>?>(null) }
     var reviseWrongOnly by remember { mutableStateOf(false) }
+    var isGenerating by remember { mutableStateOf(false) }
+    var selectedTopic by remember { mutableStateOf("Daily English") }
+    val topics = listOf("Daily English", "Office", "Travel", "College", "Hard Words")
 
+    val allWords = appState.allSpellingWords()
     val wrongRecords = appState.spellingRecords.filter { !it.isCorrect }
     val rightRecords = appState.spellingRecords.filter { it.isCorrect }
 
-    val activePool: List<SpellingWord> = remember(reviseWrongOnly, wrongRecords.size) {
+    val activePool: List<SpellingWord> = remember(reviseWrongOnly, wrongRecords.size, allWords.size) {
         if (reviseWrongOnly && wrongRecords.isNotEmpty()) {
             wrongRecords.map { rec ->
-                SpellingStore.wordBank.firstOrNull { it.word.equals(rec.word, ignoreCase = true) }
+                allWords.firstOrNull { it.word.equals(rec.word, ignoreCase = true) }
                     ?: SpellingWord(rec.word, "", "Previously missed word", "")
             }
         } else {
-            SpellingStore.wordBank
+            allWords
         }
     }
 
     val currentWord = activePool.getOrElse(currentIndex % activePool.size.coerceAtLeast(1)) {
         SpellingStore.wordBank.first()
+    }
+
+    fun generateMoreWords() {
+        if (isGenerating) return
+        isGenerating = true
+        scope.launch {
+            val res = SpellingWordGenerator.generateBatch(
+                settings = appState.settings,
+                existingWords = allWords.map { it.word }.toSet(),
+                topic = selectedTopic,
+                count = 10
+            )
+            isGenerating = false
+            res.onSuccess { batch ->
+                val added = appState.addGeneratedSpellingWords(batch)
+                currentIndex = 0
+                lastResult = null
+                onNotify("Added $added new AI words! Total: ${appState.allSpellingWords().size}")
+            }.onFailure { err ->
+                onNotify(err.message ?: "Could not generate words.")
+            }
+        }
     }
 
     fun checkSpelling() {
@@ -132,7 +166,7 @@ fun SpellingScreen(
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Text("Spelling Practice", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "${rightRecords.size} right • ${wrongRecords.size} wrong saved",
+                "${allWords.size} words (${appState.customSpellingWords.size} AI) • ${rightRecords.size} right • ${wrongRecords.size} wrong",
                 style = MaterialTheme.typography.bodyMedium
             )
         }
@@ -153,6 +187,48 @@ fun SpellingScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(topics) { t ->
+                                        FilterChip(
+                                            selected = selectedTopic == t,
+                                            onClick = { selectedTopic = t },
+                                            label = { Text(t, fontSize = 11.sp) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = PurpleDim,
+                                                selectedLabelColor = PurplePrimary
+                                            )
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = { generateMoreWords() },
+                                    enabled = !isGenerating,
+                                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        if (isGenerating) "Generating 10 new words…" else "Generate +10 AI Words ($selectedTopic)",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (wrongRecords.isNotEmpty()) {
                         item {
                             Row(
@@ -161,7 +237,7 @@ fun SpellingScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    if (reviseWrongOnly) "Mode: Revising Wrong Words" else "Mode: All Words (${SpellingStore.wordBank.size})",
+                                    if (reviseWrongOnly) "Mode: Revising Wrong Words" else "Mode: All Words (${allWords.size})",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (reviseWrongOnly) AmberAccent else TextSecondary
                                 )
@@ -365,7 +441,7 @@ fun SpellingScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        val idx = SpellingStore.wordBank.indexOfFirst { it.word.equals(rec.word, ignoreCase = true) }
+                                        val idx = allWords.indexOfFirst { it.word.equals(rec.word, ignoreCase = true) }
                                         if (idx >= 0) {
                                             reviseWrongOnly = false
                                             currentIndex = idx

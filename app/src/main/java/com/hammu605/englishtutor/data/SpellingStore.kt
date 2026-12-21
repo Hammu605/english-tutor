@@ -62,6 +62,45 @@ class SpellingStore(private val prefs: SharedPreferences) {
         prefs.edit().putString("spelling_records_json", arr.toString()).apply()
     }
 
+    fun loadCustomWords(): List<SpellingWord> {
+        val raw = prefs.getString("spelling_custom_words_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<SpellingWord>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val w = obj.optString("word").trim()
+                if (w.isNotBlank()) {
+                    list.add(
+                        SpellingWord(
+                            word = w,
+                            hindi = obj.optString("hindi", ""),
+                            hint = obj.optString("hint", ""),
+                            example = obj.optString("example", "")
+                        )
+                    )
+                }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveCustomWords(words: List<SpellingWord>) {
+        val arr = JSONArray()
+        words.forEach { w ->
+            arr.put(
+                JSONObject()
+                    .put("word", w.word)
+                    .put("hindi", w.hindi)
+                    .put("hint", w.hint)
+                    .put("example", w.example)
+            )
+        }
+        prefs.edit().putString("spelling_custom_words_json", arr.toString()).apply()
+    }
+
     companion object {
         val wordBank = listOf(
             SpellingWord("definitely", "पक्का / निश्चित रूप से", "Ends with -itely, not -ately", "I will definitely call you tomorrow."),
