@@ -9,16 +9,16 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val BgDark = Color(0xFF101014)
-val SurfaceDark = Color(0xFF17171D)
-val CardDark = Color(0xFF1F1F27)
-val CardElevated = Color(0xFF282832)
-val BorderSubtle = Color(0xFF2F2F3B)
+val BgDark = Color(0xFF0D111C)
+val SurfaceDark = Color(0xFF111726)
+val CardDark = Color(0xFF161E2E)
+val CardElevated = Color(0xFF202A40)
+val BorderSubtle = Color(0xFF283450)
 
-val PurplePrimary = Color(0xFFB897FF)
-val PurpleDim = Color(0xFF3D2E6B)
-val MintAccent = Color(0xFF6EE7B7)
-val MintDim = Color(0xFF1C3B31)
+val PurplePrimary = Color(0xFF9F7AEA)
+val PurpleDim = Color(0xFF2B224C)
+val MintAccent = Color(0xFF2EE6B6)
+val MintDim = Color(0xFF113530)
 val AmberAccent = Color(0xFFFBBF24)
 val AmberDim = Color(0xFF3F3116)
 val CoralAccent = Color(0xFFFB7185)

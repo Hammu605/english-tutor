@@ -7,6 +7,10 @@ import android.media.MediaRecorder
 import com.hammu605.englishtutor.data.VoiceProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -27,7 +31,7 @@ object VoicePrintManager {
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun recordVoiceSample(): Result<List<Float>> = withContext(Dispatchers.IO) {
+    suspend fun recordVoiceSample(outWavFile: File? = null): Result<List<Float>> = withContext(Dispatchers.IO) {
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -61,6 +65,9 @@ object VoicePrintManager {
             if (features == null) {
                 Result.failure(IllegalStateException("Voice was too quiet. Please speak clearly closer to the mic."))
             } else {
+                if (outWavFile != null && readTotal > 0) {
+                    writeWavFile(outWavFile, buffer, readTotal, SAMPLE_RATE)
+                }
                 Result.success(features)
             }
         } catch (e: Exception) {
@@ -197,5 +204,34 @@ object VoicePrintManager {
         }
         val hz = SAMPLE_RATE.toFloat() / bestLag
         return ((hz - 80f) / 270f).coerceIn(0f, 1f)
+    }
+
+    private fun writeWavFile(outFile: File, pcm: ShortArray, sampleCount: Int, sampleRate: Int) {
+        try {
+            outFile.parentFile?.mkdirs()
+            val dataBytes = sampleCount * 2
+            val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+                put("RIFF".toByteArray())
+                putInt(36 + dataBytes)
+                put("WAVE".toByteArray())
+                put("fmt ".toByteArray())
+                putInt(16)
+                putShort(1) // PCM
+                putShort(1) // Mono
+                putInt(sampleRate)
+                putInt(sampleRate * 2)
+                putShort(2)
+                putShort(16)
+                put("data".toByteArray())
+                putInt(dataBytes)
+            }
+            FileOutputStream(outFile).use { fos ->
+                fos.write(header.array())
+                val byteBuf = ByteBuffer.allocate(dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+                for (i in 0 until sampleCount) byteBuf.putShort(pcm[i])
+                fos.write(byteBuf.array())
+            }
+        } catch (_: Exception) {
+        }
     }
 }

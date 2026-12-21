@@ -31,8 +31,12 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -107,7 +111,42 @@ fun SettingsScreen(
     onNotify: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var page by remember { mutableStateOf(SettingsPage.HUB) }
+    var playingClipPath by remember { mutableStateOf<String?>(null) }
+    val clipPlayer = remember { mutableStateOf<android.media.MediaPlayer?>(null) }
+    val recordedClipPaths = remember { mutableStateListOf<String>() }
+
+    fun togglePlayClip(path: String) {
+        if (playingClipPath == path) {
+            try { clipPlayer.value?.stop(); clipPlayer.value?.release() } catch (_: Exception) {}
+            clipPlayer.value = null
+            playingClipPath = null
+            return
+        }
+        val f = File(path)
+        if (!f.exists() || f.length() < 100L) {
+            onNotify("Audio clip not found.")
+            return
+        }
+        try {
+            clipPlayer.value?.release()
+            clipPlayer.value = android.media.MediaPlayer().apply {
+                setDataSource(path)
+                setOnCompletionListener {
+                    playingClipPath = null
+                    it.release()
+                    clipPlayer.value = null
+                }
+                prepare()
+                start()
+            }
+            playingClipPath = path
+        } catch (e: Exception) {
+            playingClipPath = null
+            onNotify("Cannot play clip: ${e.message}")
+        }
+    }
 
     var provider by remember { mutableStateOf(appState.settings.aiProvider) }
     var apiKey by remember { mutableStateOf(appState.settings.apiKey) }
@@ -146,6 +185,7 @@ fun SettingsScreen(
     var hinglish by remember { mutableStateOf(appState.settings.showHinglishHints) }
     var speed by remember { mutableFloatStateOf(appState.settings.voiceSpeed) }
     var englishLevel by remember { mutableStateOf(appState.settings.englishLevel.ifBlank { "Intermediate" }) }
+    var nativeLanguage by remember { mutableStateOf(appState.settings.nativeLanguage.ifBlank { "Hindi" }) }
 
     var profileName by remember { mutableStateOf("") }
     var isRecordingSample by remember { mutableStateOf(false) }
@@ -178,7 +218,8 @@ fun SettingsScreen(
         askBeforeOtherSpeaker = askOtherSpeaker,
         showHinglishHints = hinglish,
         voiceSpeed = speed,
-        englishLevel = englishLevel
+        englishLevel = englishLevel,
+        nativeLanguage = nativeLanguage
     )
 
     fun saveAll() {
@@ -282,7 +323,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Tune,
                             tint = TextSecondary,
                             title = "General",
-                            subtitle = "Level: $englishLevel • v2.2.0-test.10"
+                            subtitle = "${if (nativeLanguage == "Punjabi") "ਪੰਜਾਬੀ" else "हिंदी"} → EN • $englishLevel • v2.2.0-test.11"
                         ) { page = SettingsPage.GENERAL }
                     }
                 }
@@ -730,48 +771,112 @@ fun SettingsScreen(
                     items(appState.voiceProfiles, key = { it.id }) { vp ->
                         Surface(
                             color = CardDark,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.weight(1f)
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Icon(Icons.Default.Person, null, tint = if (vp.isPrimary) AmberAccent else PurplePrimary)
-                                    Column {
-                                        Text(
-                                            if (vp.isPrimary) "${vp.name} (Primary)" else vp.name,
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                        Text(
-                                            "${vp.sampleCount}/${VoiceAutoLearner.MAX_AUTO_SAMPLES} samples • ${vp.gender.replaceFirstChar { it.uppercaseChar() }}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (vp.isAutoNamed) AmberAccent else MintAccent
-                                        )
-                                    }
-                                }
-                                Row {
-                                    IconButton(onClick = {
-                                        editingProfile = vp
-                                        renameText = vp.name
-                                        renameGender = vp.gender
-                                    }) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Rename", tint = PurplePrimary)
-                                    }
-                                    if (!vp.isPrimary) {
-                                        IconButton(onClick = { appState.setPrimaryProfile(vp.id) }) {
-                                            Icon(Icons.Default.Star, contentDescription = "Primary", tint = AmberAccent)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.Person, null, tint = if (vp.isPrimary) AmberAccent else PurplePrimary)
+                                        Column {
+                                            Text(
+                                                if (vp.isPrimary) "${vp.name} (Primary)" else vp.name,
+                                                style = MaterialTheme.typography.titleMedium
+                                            )
+                                            Text(
+                                                "${vp.sampleCount}/${VoiceAutoLearner.MAX_AUTO_SAMPLES} samples • ${vp.clipPaths.size} audio clips • ${vp.gender.replaceFirstChar { it.uppercaseChar() }}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (vp.isAutoNamed) AmberAccent else MintAccent
+                                            )
                                         }
                                     }
-                                    IconButton(onClick = { appState.deleteVoiceProfile(vp.id) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = CoralAccent)
+                                    Row {
+                                        IconButton(onClick = {
+                                            editingProfile = vp
+                                            renameText = vp.name
+                                            renameGender = vp.gender
+                                        }) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Rename", tint = PurplePrimary)
+                                        }
+                                        if (!vp.isPrimary) {
+                                            IconButton(onClick = { appState.setPrimaryProfile(vp.id) }) {
+                                                Icon(Icons.Default.Star, contentDescription = "Primary", tint = AmberAccent)
+                                            }
+                                        }
+                                        IconButton(onClick = { appState.deleteVoiceProfile(vp.id) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = CoralAccent)
+                                        }
                                     }
+                                }
+
+                                // Saved playable audio clips list
+                                if (vp.clipPaths.isNotEmpty()) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(vp.clipPaths.withIndex().toList(), key = { it.value }) { (idx, path) ->
+                                            val isPlaying = playingClipPath == path
+                                            Surface(
+                                                color = if (isPlaying) MintDim else CardElevated,
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(start = 4.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    IconButton(
+                                                        onClick = { togglePlayClip(path) },
+                                                        modifier = Modifier.size(28.dp)
+                                                    ) {
+                                                        Icon(
+                                                            if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                                            contentDescription = "Play clip",
+                                                            tint = if (isPlaying) MintAccent else PurplePrimary,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                    Text("Clip ${idx + 1}", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                                                    IconButton(
+                                                        onClick = { appState.deleteClipFromProfile(vp.id, path) },
+                                                        modifier = Modifier.size(22.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Delete, contentDescription = "Remove clip", tint = TextSecondary, modifier = Modifier.size(13.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                TextButton(
+                                    onClick = {
+                                        if (!onRequestMicPermission()) return@TextButton
+                                        val outFile = File(context.filesDir, "voice_clips/${vp.id}/clip_${System.currentTimeMillis()}.wav")
+                                        onNotify("Recording 2s clip for ${vp.name}…")
+                                        scope.launch {
+                                            val res = VoicePrintManager.recordVoiceSample(outFile)
+                                            res.onSuccess {
+                                                appState.attachClipToProfile(vp.id, outFile.absolutePath)
+                                                onNotify("Saved playable clip for ${vp.name}!")
+                                            }.onFailure { err ->
+                                                onNotify(err.message ?: "Recording failed")
+                                            }
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Default.Mic, null, modifier = Modifier.size(15.dp), tint = MintAccent)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Record audio clip for ${vp.name}", style = MaterialTheme.typography.labelSmall, color = MintAccent)
                                 }
                             }
                         }
@@ -803,11 +908,13 @@ fun SettingsScreen(
                                             isRecordingSample = true
                                             enrollStatus = "Speak for 2 seconds…"
                                             scope.launch {
-                                                val res = VoicePrintManager.recordVoiceSample()
+                                                val clipFile = File(context.filesDir, "voice_clips/manual_${System.currentTimeMillis()}.wav")
+                                                val res = VoicePrintManager.recordVoiceSample(clipFile)
                                                 isRecordingSample = false
                                                 res.onSuccess { sample ->
                                                     recordedSamples.add(sample)
-                                                    enrollStatus = "Sample ${recordedSamples.size}/6 saved"
+                                                    if (clipFile.exists()) recordedClipPaths.add(clipFile.absolutePath)
+                                                    enrollStatus = "Sample ${recordedSamples.size}/6 saved (playable)"
                                                 }.onFailure { err ->
                                                     enrollStatus = "${err.message}"
                                                 }
@@ -832,11 +939,13 @@ fun SettingsScreen(
                                                 features = avg,
                                                 gender = renameGender,
                                                 isPrimary = appState.voiceProfiles.isEmpty(),
-                                                isAutoNamed = false
+                                                isAutoNamed = false,
+                                                clipPaths = recordedClipPaths.toList()
                                             )
                                             appState.saveVoiceProfile(profile)
                                             enrollStatus = "Saved ${profile.name}"
                                             recordedSamples.clear()
+                                            recordedClipPaths.clear()
                                             profileName = ""
                                         },
                                         enabled = recordedSamples.size >= 2 && profileName.isNotBlank(),
@@ -904,8 +1013,33 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Learning Language Pair", style = MaterialTheme.typography.titleMedium)
+                                Text("Choose which language to translate meanings & hints into.", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(listOf("Hindi" to "हिंदी → English", "Punjabi" to "ਪੰਜਾਬੀ → English")) { (code, label) ->
+                                        FilterChip(
+                                            selected = nativeLanguage == code,
+                                            onClick = { nativeLanguage = code },
+                                            label = { Text(label) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MintDim,
+                                                selectedLabelColor = MintAccent
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("English Tutor v2.2.0-test.10", style = MaterialTheme.typography.titleMedium)
+                                Text("English Tutor v2.2.0-test.11", style = MaterialTheme.typography.titleMedium)
                                 Text("Same-key signing active — future updates install directly over this app.", style = MaterialTheme.typography.bodyMedium)
                                 Spacer(Modifier.height(4.dp))
                                 TextButton(onClick = {

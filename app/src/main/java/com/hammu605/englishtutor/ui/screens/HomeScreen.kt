@@ -1,5 +1,6 @@
 package com.hammu605.englishtutor.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -205,6 +206,49 @@ fun HomeScreen(
                     color = PurplePrimary,
                     trackColor = CardElevated
                 )
+                // Daily Mission card matching reference mockup
+                val dailyPct = ((appState.minutesToday / 15f).coerceIn(0f, 1f) * 100).toInt()
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = CardDark),
+                    border = BorderStroke(1.dp, com.hammu605.englishtutor.ui.theme.BorderSubtle),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Your Daily Mission", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(CardElevated)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth((dailyPct / 100f).coerceAtLeast(0.08f))
+                                        .height(7.dp)
+                                        .background(Brush.horizontalGradient(listOf(PurplePrimary, MintAccent)))
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .border(2.5.dp, MintAccent, CircleShape)
+                                .background(MintDim.copy(alpha = 0.5f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("$dailyPct%", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MintAccent)
+                        }
+                    }
+                }
             }
         }
 

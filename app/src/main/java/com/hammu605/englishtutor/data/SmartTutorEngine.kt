@@ -89,17 +89,72 @@ object SmartTutorEngine {
     ): String {
         val clean = word.trim().trim { !it.isLetterOrDigit() && it != '\'' && it != '-' }
         if (clean.isBlank()) return ""
+        val isPunjabi = settings.nativeLanguage.equals("Punjabi", ignoreCase = true)
+        val targetLang = if (isPunjabi) "Punjabi (in Gurmukhi script ਪੰਜਾਬੀ ONLY, never Roman)" else "Hindi (in Devanagari script हिंदी ONLY, never Roman Hinglish)"
         if (settings.aiProvider != AiProvider.OFFLINE && settings.apiKey.isNotBlank()) {
             val prompt = """
-                Give the simple Hindi meaning (in Devanagari script ONLY, never Roman Hinglish) and 1 very short English example for the word "$clean" used in: "$contextSentence".
+                Give the simple $targetLang meaning and 1 very short Indian English example for the word "$clean" used in: "$contextSentence".
                 Format cleanly in 2 short lines:
-                Meaning: <Devanagari Hindi meaning>
+                Meaning: <meaning in native script>
                 Example: <short Indian English sentence>
             """.trimIndent()
             val (res, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 96, readTimeoutMs = 9000)
             if (!res.isNullOrBlank()) return res.trim()
         }
         return OfflineBrain.translateSingleWord(clean)
+    }
+
+    /**
+     * Translates an entire AI chat message into the user's chosen native language (Hindi or Punjabi).
+     */
+    suspend fun translateFullMessage(
+        message: String,
+        settings: AppSettings
+    ): String {
+        val clean = message.trim()
+        if (clean.isBlank()) return ""
+        val isPunjabi = settings.nativeLanguage.equals("Punjabi", ignoreCase = true)
+        val target = if (isPunjabi) "natural Punjabi in Gurmukhi script (ਪੰਜਾਬੀ) ONLY — never Roman letters" else "natural Hindi in Devanagari script (हिंदी) ONLY — never Roman Hinglish"
+        if (settings.aiProvider != AiProvider.OFFLINE && settings.apiKey.isNotBlank()) {
+            val prompt = "Translate this English message into $target. Return only the translation:\n$clean"
+            val (res, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 200, readTimeoutMs = 10000)
+            if (!res.isNullOrBlank()) return res.replace(Regex("[\"*#`]"), "").trim()
+        }
+        return if (isPunjabi) "ਇਸ ਪੂਰੇ ਮੈਸੇਜ ਦੇ ਅਨੁਵਾਦ ਲਈ Settings ਵਿੱਚ AI API Key ਜੋੜੋ।"
+        else "इस पूरे मैसेज के अनुवाद के लिए Settings में AI API Key जोड़ें।"
+    }
+
+    /**
+     * Generates 3 contextual, level-appropriate reply suggestions tailored to the tutor's latest message.
+     */
+    suspend fun generateSuggestions(
+        lastTutorMessage: String,
+        scenario: SpeakingScenario,
+        settings: AppSettings
+    ): List<String> {
+        if (lastTutorMessage.isBlank()) return scenario.sampleReplies.take(3)
+        if (settings.aiProvider != AiProvider.OFFLINE && settings.apiKey.isNotBlank()) {
+            val prompt = """
+                You are helping an Indian English learner (${settings.englishLevel} level) practice "${scenario.title}".
+                The tutor just said: "$lastTutorMessage"
+                Write exactly 3 short, natural, grammatically correct reply options (5-10 words each) the learner can say back.
+                Return ONLY a JSON array of 3 strings, e.g. ["Option 1", "Option 2", "Option 3"].
+            """.trimIndent()
+            val (res, _) = callCloud(prompt, settings, fastMode = true, maxOutputTokens = 120, readTimeoutMs = 9000)
+            if (!res.isNullOrBlank()) {
+                try {
+                    val arrStr = "[" + res.substringAfter("[").substringBeforeLast("]") + "]"
+                    val arr = org.json.JSONArray(arrStr)
+                    val out = mutableListOf<String>()
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i).trim()
+                        if (s.isNotBlank()) out.add(s)
+                    }
+                    if (out.isNotEmpty()) return out.take(3)
+                } catch (_: Exception) {}
+            }
+        }
+        return scenario.sampleReplies.take(3)
     }
 
     /**

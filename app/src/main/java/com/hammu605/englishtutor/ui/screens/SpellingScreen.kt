@@ -1,6 +1,9 @@
 package com.hammu605.englishtutor.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -200,9 +203,9 @@ fun SpellingScreen(
             .background(BgDark)
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Text("Spelling Practice", style = MaterialTheme.typography.headlineMedium)
+            Text("Spelling Masterclass", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "${allWords.size} words (${appState.customSpellingWords.size} AI) • ${rightRecords.size} right • ${wrongRecords.size} wrong",
+                "${allWords.size} words (${appState.customSpellingWords.size} AI) • ${rightRecords.size} right • ${wrongRecords.size} mistakes",
                 style = MaterialTheme.typography.bodyMedium
             )
         }
@@ -342,18 +345,33 @@ fun SpellingScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                IconButton(
-                                    onClick = { speechHelper.speak(currentWord.word, appState.settings) },
+                                Box(
                                     modifier = Modifier
-                                        .size(72.dp)
-                                        .background(PurplePrimary, CircleShape)
+                                        .size(86.dp)
+                                        .border(
+                                            2.5.dp,
+                                            Brush.linearGradient(listOf(PurplePrimary, MintAccent)),
+                                            CircleShape
+                                        )
+                                        .padding(6.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.VolumeUp,
-                                        contentDescription = "Listen",
-                                        tint = Color(0xFF1A1033),
-                                        modifier = Modifier.size(34.dp)
-                                    )
+                                    IconButton(
+                                        onClick = { speechHelper.speak(currentWord.word, appState.settings) },
+                                        modifier = Modifier
+                                            .size(72.dp)
+                                            .background(
+                                                Brush.radialGradient(listOf(PurplePrimary, Color(0xFF4C3A8A))),
+                                                CircleShape
+                                            )
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.VolumeUp,
+                                            contentDescription = "Listen",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(34.dp)
+                                        )
+                                    }
                                 }
                                 Text("Tap to hear the word", style = MaterialTheme.typography.titleMedium)
                                 if (currentWord.hindi.isNotBlank()) {
@@ -443,7 +461,7 @@ fun SpellingScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = MintAccent),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
-                                Text("Check", color = Color(0xFF0A1F18), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text("CHECK ANSWER", color = Color(0xFF0A1F18), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             }
                             Button(
                                 onClick = { nextWord() },

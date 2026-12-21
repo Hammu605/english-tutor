@@ -205,6 +205,8 @@ class AppState(context: Context) {
                 val obj = arr.getJSONObject(i)
                 val fArr = obj.getJSONArray("features")
                 val feats = List(fArr.length()) { idx -> fArr.getDouble(idx).toFloat() }
+                val cArr = obj.optJSONArray("clipPaths")
+                val clips = if (cArr != null) List(cArr.length()) { idx -> cArr.optString(idx) }.filter { it.isNotBlank() } else emptyList()
                 list.add(
                     VoiceProfile(
                         id = obj.getString("id"),
@@ -213,7 +215,8 @@ class AppState(context: Context) {
                         features = feats,
                         gender = obj.optString("gender", "male"),
                         isPrimary = obj.optBoolean("isPrimary", i == 0),
-                        isAutoNamed = obj.optBoolean("isAutoNamed", false)
+                        isAutoNamed = obj.optBoolean("isAutoNamed", false),
+                        clipPaths = clips
                     )
                 )
             }
@@ -234,6 +237,7 @@ class AppState(context: Context) {
                 .put("isPrimary", vp.isPrimary)
                 .put("isAutoNamed", vp.isAutoNamed)
                 .put("features", JSONArray().apply { vp.features.forEach { put(it.toDouble()) } })
+                .put("clipPaths", JSONArray().apply { vp.clipPaths.forEach { put(it) } })
             arr.put(obj)
         }
         prefs.edit().putString("voice_profiles_json", arr.toString()).apply()
@@ -260,7 +264,30 @@ class AppState(context: Context) {
         persistVoiceProfiles()
     }
 
+    fun attachClipToProfile(id: String, clipPath: String) {
+        val idx = voiceProfiles.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            val cur = voiceProfiles[idx]
+            val updated = (cur.clipPaths + clipPath).distinct().takeLast(7)
+            voiceProfiles[idx] = cur.copy(clipPaths = updated)
+            persistVoiceProfiles()
+        }
+    }
+
+    fun deleteClipFromProfile(id: String, clipPath: String) {
+        try { java.io.File(clipPath).delete() } catch (_: Exception) {}
+        val idx = voiceProfiles.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            val cur = voiceProfiles[idx]
+            voiceProfiles[idx] = cur.copy(clipPaths = cur.clipPaths.filter { it != clipPath })
+            persistVoiceProfiles()
+        }
+    }
+
     fun deleteVoiceProfile(id: String) {
+        voiceProfiles.firstOrNull { it.id == id }?.clipPaths?.forEach {
+            try { java.io.File(it).delete() } catch (_: Exception) {}
+        }
         voiceProfiles.removeAll { it.id == id }
         if (voiceProfiles.isNotEmpty() && voiceProfiles.none { it.isPrimary }) {
             voiceProfiles[0] = voiceProfiles[0].copy(isPrimary = true)
@@ -382,6 +409,7 @@ class AppState(context: Context) {
             showHinglishHints = prefs.getBoolean("show_hinglish", true),
             voiceSpeed = prefs.getFloat("voice_speed", 1.0f),
             englishLevel = prefs.getString("english_level", "Intermediate") ?: "Intermediate",
+            nativeLanguage = prefs.getString("native_language", "Hindi") ?: "Hindi",
             userLevel = prefs.getString("user_level", "Not tested") ?: "Not tested"
         )
     }
@@ -413,6 +441,7 @@ class AppState(context: Context) {
             .putBoolean("show_hinglish", newSettings.showHinglishHints)
             .putFloat("voice_speed", newSettings.voiceSpeed)
             .putString("english_level", newSettings.englishLevel)
+            .putString("native_language", newSettings.nativeLanguage)
             .putString("user_level", newSettings.userLevel)
             .apply()
     }

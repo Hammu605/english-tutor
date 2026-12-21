@@ -52,31 +52,32 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: Prepare versioned APK
-        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.10.apk
+        run: cp app/build/outputs/apk/release/app-release.apk English-Tutor-v2.2.0-test.11.apk
 
       - name: Verify APK signature fingerprint
         run: |
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.10.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs English-Tutor-v2.2.0-test.11.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: English-Tutor-v2.2.0-test.10
-          path: English-Tutor-v2.2.0-test.10.apk
+          name: English-Tutor-v2.2.0-test.11
+          path: English-Tutor-v2.2.0-test.11.apk
 
-      - name: Create GitHub Prerelease v2.2.0-test.10
+      - name: Create GitHub Prerelease v2.2.0-test.11
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0-test.10
-          name: "English Tutor v2.2.0-test.10 (testing)"
+          tag_name: v2.2.0-test.11
+          name: "English Tutor v2.2.0-test.11 (testing)"
           body: |
-            **Testing branch (`v2.2.0-test.10`)** — same permanent signing key, updates directly over `v2.2.0-test.9` (`main` untouched).
+            **Testing branch (`v2.2.0-test.11`)** — same permanent signing key, updates directly over `v2.2.0-test.10` (`main` untouched).
 
             ### What's New
-            - **Smart Script-Aware TTS (`SpeechHelper.kt`):** Automatically detects Devanagari (`hi-IN`), Gurmukhi (`pa-IN`), and English (`en-IN`) text and switches to the matching on-device voice so Hindi & Indian names aren't spoken with an English accent.
-            - **Fish Audio Normalization (`FishAudioClient.kt`):** Added `normalize: true` & `latency: "balanced"` for cleaner Indian/Hindi pronunciation.
-            - **English-First Tutor Balance:** Keeps AI replies ~75–95% clear Indian English (so it doesn't flood with Hindi) with brief Devanagari Hindi hints only when helpful — never Roman Hinglish.
-            - **Spelling 10-Word Round Auto-Check:** Tapping `Next` without pressing `Check` now auto-checks in the background and saves to Right/Wrong lists. After every 10 words, a dedicated **Round Complete** popup shows the result for **ONLY those 10 words**.
-          files: English-Tutor-v2.2.0-test.10.apk
+            - **LINGUATUTOR AI Redesign:** Deep midnight-navy `#0D111C` / slate `#161E2E` cards with crisp borders, glowing mint `#2EE6B6` & purple `#9F7AEA` gradients, **Your Daily Mission** card on Home, and **Spelling Masterclass** radial audio button.
+            - **Playable Saved Voice Clips (`VoicePrintManager` + `SettingsScreen`):** Every profile now saves & plays real `.wav` audio clips right inside Voice Profiles (play, record extra clip, or delete).
+            - **Dynamic Context-Aware Chat Suggestions:** Bottom reply chips now auto-generate from the tutor's **latest message** with grammatically correct Indian English options.
+            - **Full-Message Translate Button:** Tap the translate icon on any AI bubble to translate the **entire message** into your chosen native language (`हिंदी` Devanagari or `ਪੰਜਾਬੀ` Gurmukhi).
+            - **Learning Language Pair Selector:** Choose **`हिंदी → English`** or **`ਪੰਜਾਬੀ → English`** in **Settings → General**.
+          files: English-Tutor-v2.2.0-test.11.apk
           draft: false
           prerelease: true

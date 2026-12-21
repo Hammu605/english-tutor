@@ -140,7 +140,8 @@ data class VoiceProfile(
     val features: List<Float>, // averaged acoustic signature
     val gender: String = "male", // "male" or "female"
     val isPrimary: Boolean = false,
-    val isAutoNamed: Boolean = false
+    val isAutoNamed: Boolean = false,
+    val clipPaths: List<String> = emptyList()
 )
 
 data class AppSettings(
@@ -168,5 +169,6 @@ data class AppSettings(
     val showHinglishHints: Boolean = true,
     val voiceSpeed: Float = 1.0f,
     val englishLevel: String = "Intermediate",
+    val nativeLanguage: String = "Hindi", // "Hindi" or "Punjabi"
     val userLevel: String = "Not tested"
 )

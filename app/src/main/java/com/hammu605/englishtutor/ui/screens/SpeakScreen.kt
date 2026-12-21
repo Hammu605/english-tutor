@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -133,6 +135,12 @@ fun SpeakScreen(
     var showSummaryDialog by remember { mutableStateOf(false) }
     var summaryText by remember { mutableStateOf("") }
     var isLoadingSummary by remember { mutableStateOf(false) }
+    var dynamicSuggestions by remember(selectedScenario.id) {
+        mutableStateOf(selectedScenario.sampleReplies.take(3))
+    }
+    var translationsByMsgId by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
+    var translatingMsgId by remember { mutableStateOf<Long?>(null) }
+    val nativeLangLabel = if (appState.settings.nativeLanguage.equals("Punjabi", ignoreCase = true)) "ਪੰਜਾਬੀ" else "हिंदी"
     var activeSpeakerName by remember {
         mutableStateOf(
             appState.voiceProfiles.firstOrNull { it.isPrimary }?.name
@@ -187,6 +195,11 @@ fun SpeakScreen(
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
+            val lastAi = messages.lastOrNull { !it.isUser }?.text
+            if (!lastAi.isNullOrBlank()) {
+                val fresh = SmartTutorEngine.generateSuggestions(lastAi, selectedScenario, appState.settings)
+                if (fresh.isNotEmpty()) dynamicSuggestions = fresh
+            }
         }
     }
 
@@ -725,6 +738,21 @@ fun SpeakScreen(
                     ChatBubble(
                         message = msg,
                         showHinglish = appState.settings.showHinglishHints,
+                        nativeLangLabel = nativeLangLabel,
+                        translatedText = translationsByMsgId[msg.id],
+                        isTranslating = translatingMsgId == msg.id,
+                        onTranslate = {
+                            if (translationsByMsgId.containsKey(msg.id)) {
+                                translationsByMsgId = translationsByMsgId - msg.id
+                            } else {
+                                translatingMsgId = msg.id
+                                scope.launch {
+                                    val tr = SmartTutorEngine.translateFullMessage(msg.text, appState.settings)
+                                    translationsByMsgId = translationsByMsgId + (msg.id to tr)
+                                    if (translatingMsgId == msg.id) translatingMsgId = null
+                                }
+                            }
+                        },
                         onSpeak = {
                             speechHelper.speak(
                                 text = msg.text,
@@ -750,20 +778,21 @@ fun SpeakScreen(
                 }
             }
 
-            // Quick Sample Reply Chips
+            // Dynamic Context-Aware Reply Suggestion Chips
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(selectedScenario.sampleReplies) { reply ->
+                items(dynamicSuggestions) { reply ->
                     Surface(
-                        color = CardElevated,
-                        shape = RoundedCornerShape(12.dp),
+                        color = CardDark,
+                        border = BorderStroke(1.dp, PurplePrimary.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.clickable { sendMessage(reply) }
                     ) {
                         Text(
                             text = reply,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextPrimary
                         )
@@ -950,6 +979,10 @@ private fun TappableWordsText(
 private fun ChatBubble(
     message: ChatMessage,
     showHinglish: Boolean,
+    nativeLangLabel: String,
+    translatedText: String?,
+    isTranslating: Boolean,
+    onTranslate: () -> Unit,
     onSpeak: () -> Unit,
     onWordTap: (String, String) -> Unit
 ) {
@@ -959,44 +992,72 @@ private fun ChatBubble(
     ) {
         Surface(
             color = if (message.isUser) PurpleDim else CardDark,
+            border = if (!message.isUser) BorderStroke(1.dp, com.hammu605.englishtutor.ui.theme.BorderSubtle) else null,
             shape = RoundedCornerShape(
                 topStart = 18.dp,
                 topEnd = 18.dp,
                 bottomStart = if (message.isUser) 18.dp else 4.dp,
                 bottomEnd = if (message.isUser) 4.dp else 18.dp
             ),
-            modifier = Modifier.widthIn(max = 310.dp)
+            modifier = Modifier.widthIn(max = 315.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (message.isUser) {
-                    Text(message.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
-                } else {
-                    Column(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        TappableWordsText(
-                            text = message.text,
-                            onWordTap = { w -> onWordTap(w, message.text) }
-                        )
-                        Text(
-                            "Tap any word for meaning",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary.copy(alpha = 0.7f),
-                            fontSize = 10.sp
-                        )
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (message.isUser) {
+                        Text(message.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
+                    } else {
+                        Column(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            TappableWordsText(
+                                text = message.text,
+                                onWordTap = { w -> onWordTap(w, message.text) }
+                            )
+                            Text(
+                                "Tap any word for meaning",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary.copy(alpha = 0.7f),
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                    if (!message.isUser) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = "Listen",
+                                tint = MintAccent,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clickable { onSpeak() }
+                            )
+                            Icon(
+                                Icons.Default.Translate,
+                                contentDescription = "Translate",
+                                tint = if (translatedText != null) AmberAccent else PurplePrimary,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { onTranslate() }
+                            )
+                        }
                     }
                 }
-                if (!message.isUser) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = "Listen",
-                        tint = PurplePrimary,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clickable { onSpeak() }
-                    )
+                if (isTranslating) {
+                    Text("Translating to $nativeLangLabel…", style = MaterialTheme.typography.labelSmall, color = AmberAccent)
+                } else if (!translatedText.isNullOrBlank()) {
+                    Surface(
+                        color = CardElevated,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "$nativeLangLabel: $translatedText",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MintAccent
+                        )
+                    }
                 }
             }
         }
@@ -1004,9 +1065,10 @@ private fun ChatBubble(
         message.feedback?.let { fb ->
             Spacer(Modifier.height(4.dp))
             Card(
-                colors = CardDefaults.cardColors(containerColor = MintDim.copy(alpha = 0.65f)),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.widthIn(max = 310.dp)
+                colors = CardDefaults.cardColors(containerColor = MintDim.copy(alpha = 0.55f)),
+                border = BorderStroke(1.dp, MintAccent.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.widthIn(max = 315.dp)
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
